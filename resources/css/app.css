@@ -1091,12 +1091,23 @@ body.has-open-modal #mobileBottomDock {
     html[data-sidebar-collapsed="true"] #sidebarOffcanvas,
     #sidebarOffcanvas.is-collapsed {
         width: 4.75rem !important;
+        overflow: hidden !important;
     }
 
+    html[data-sidebar-collapsed="true"] #sidebarOffcanvas .sidebar-header,
+    #sidebarOffcanvas.is-collapsed .sidebar-header {
+        justify-content: center !important;
+        padding-left: 0.5rem !important;
+        padding-right: 0.5rem !important;
+        gap: 0 !important;
+    }
+
+    html[data-sidebar-collapsed="true"] #sidebarOffcanvas .sidebar-brand-link,
     html[data-sidebar-collapsed="true"] #sidebarOffcanvas .sidebar-item-label,
     html[data-sidebar-collapsed="true"] #sidebarOffcanvas .sidebar-section-title,
     html[data-sidebar-collapsed="true"] #sidebarOffcanvas .sidebar-item-badge,
     html[data-sidebar-collapsed="true"] #sidebarOffcanvas .sidebar-brand-text,
+    #sidebarOffcanvas.is-collapsed .sidebar-brand-link,
     #sidebarOffcanvas.is-collapsed .sidebar-item-label,
     #sidebarOffcanvas.is-collapsed .sidebar-section-title,
     #sidebarOffcanvas.is-collapsed .sidebar-item-badge,
@@ -1109,6 +1120,12 @@ body.has-open-modal #mobileBottomDock {
         justify-content: center !important;
         padding-left: 0.5rem !important;
         padding-right: 0.5rem !important;
+        gap: 0 !important;
+    }
+
+    html[data-sidebar-collapsed="true"] #sidebarOffcanvas [data-sidebar-item] > span,
+    #sidebarOffcanvas.is-collapsed [data-sidebar-item] > span {
+        gap: 0 !important;
     }
 
     html[data-sidebar-collapsed="true"] #sidebarOffcanvas #desktopSidebarCollapseIcon,

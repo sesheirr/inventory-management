@@ -206,11 +206,14 @@ class V2MutationsProfileAdminObservabilityTest extends TestCase
         $this->assertStringContainsString('id="nativePtrSlot"', $dashHtml);
         $this->assertStringContainsString('id="nativePtrSpinner"', $dashHtml);
         $this->assertStringContainsString('id="desktopSidebarCollapseBtn"', $dashHtml);
+        $this->assertStringContainsString('id="sidebarHeader"', $dashHtml);
+        $this->assertStringContainsString('id="sidebarNavScroll"', $dashHtml);
         $this->assertStringContainsString('id="sidebarBottomFooter"', $dashHtml);
+        $this->assertStringContainsString('overflow-x-hidden', $dashHtml);
         $this->assertStringContainsString('dark:bg-[#161412]', $dashHtml);
         $this->assertStringContainsString('dark:bg-[#12100e]', $dashHtml);
 
-        // 2. CSS Warm Dark Mode + Toast Fade In/Out + Uniform Page Enter/Exit + Pull-to-Refresh + Scanner HUD
+        // 2. CSS Warm Dark Mode + Toast Fade In/Out + Uniform Page Enter/Exit + Pull-to-Refresh + Scanner HUD + Sidebar Collapse Non-Overflow
         $appCss = (string) file_get_contents(base_path('resources/css/app.css'));
         $this->assertStringContainsString('#12100e', $appCss);
         $this->assertStringContainsString('toastFadeIn60', $appCss);
@@ -219,6 +222,8 @@ class V2MutationsProfileAdminObservabilityTest extends TestCase
         $this->assertStringContainsString('pageExitUniform60', $appCss);
         $this->assertStringContainsString('.native-ptr-slot', $appCss);
         $this->assertStringContainsString('.scanner-laser-line', $appCss);
+        $this->assertStringContainsString('#sidebarOffcanvas.is-collapsed .sidebar-header', $appCss);
+        $this->assertStringContainsString('#sidebarOffcanvas.is-collapsed .sidebar-brand-link', $appCss);
 
         // 3. Fullscreen-Only 1D Linear Barcode Sticker Scanner Mode (No Topbar / No Bottom Dock) + Reusable Media Uploader
         $scanHtml = (string) $this->actingAs($admin)->get('/scan-barcode')->assertOk()->getContent();

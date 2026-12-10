@@ -1,11 +1,11 @@
 {{-- Desktop Sidebar Container (Strictly Desktop lg:flex — Collapsible to Compact Icon-Only Mode) --}}
 <aside id="sidebarOffcanvas"
        data-collapsible-sidebar="true"
-       class="{{ request()->routeIs('products.scan') ? 'hidden' : 'hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:sticky lg:top-0 lg:h-screen' }} bg-white dark:bg-[#1c1917] border-r border-slate-200/80 dark:border-stone-800/80 z-30 shadow-xs transition-[width] duration-200 ease-out">
+       class="{{ request()->routeIs('products.scan') ? 'hidden' : 'hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 lg:self-start lg:sticky lg:top-0 lg:h-screen' }} overflow-hidden bg-white dark:bg-[#1c1917] border-r border-slate-200/80 dark:border-stone-800/80 z-30 shadow-xs transition-[width] duration-200 ease-out">
 
     {{-- Brand Header + Desktop Compact Collapse Toggle --}}
-    <div class="h-16 px-3.5 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-stone-800/80 shrink-0">
-        <a href="{{ route('dashboard') }}" class="flex items-center gap-2.5 group min-w-0" title="Inventaris Diskominfo Garut">
+    <div id="sidebarHeader" class="sidebar-header h-16 px-3.5 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-stone-800/80 shrink-0 overflow-hidden">
+        <a href="{{ route('dashboard') }}" class="sidebar-brand-link flex items-center gap-2.5 group min-w-0 flex-1 overflow-hidden" title="Inventaris Diskominfo Garut">
             <div class="w-9 h-9 rounded-full bg-white dark:bg-stone-800 flex items-center justify-center shadow-sm border border-slate-200 dark:border-stone-700/80 group-hover:scale-105 transition-transform duration-200 shrink-0 overflow-hidden">
                 <img src="{{ asset('images/logo-diskominfo.png') }}" alt="Logo Diskominfo Garut" class="w-full h-full object-cover">
             </div>
@@ -26,7 +26,7 @@
     </div>
 
     {{-- Main Navigation Menu --}}
-    <div class="flex-1 px-3 py-4 overflow-y-auto space-y-6">
+    <div id="sidebarNavScroll" class="flex-1 min-h-0 px-3 py-4 overflow-y-auto overflow-x-hidden space-y-6">
         <div>
             <p class="sidebar-section-title px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-stone-500 mb-2">Menu Utama</p>
             <nav class="space-y-1">
@@ -118,7 +118,7 @@
                         <i class="bi bi-arrow-left-right text-base shrink-0 {{ request()->routeIs('mutations.*') ? 'text-white' : 'text-slate-400 dark:text-stone-400 group-hover:text-blue-600 dark:group-hover:text-stone-200' }}"></i>
                         <span class="sidebar-item-label truncate">Mutasi</span>
                     </span>
-                    <span id="sidebarPendingMutationBadge" class="sidebar-item-badge {{ $sidebarPendingMutations > 0 ? '' : 'hidden' }} px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums {{ request()->routeIs('mutations.*') ? 'bg-white text-blue-600' : 'bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300' }}">
+                    <span id="sidebarPendingMutationBadge" class="sidebar-item-badge shrink-0 {{ $sidebarPendingMutations > 0 ? '' : 'hidden' }} px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums {{ request()->routeIs('mutations.*') ? 'bg-white text-blue-600' : 'bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300' }}">
                         {{ $sidebarPendingMutations }}
                     </span>
                 </a>
@@ -155,7 +155,7 @@
                             <i class="bi bi-activity text-base shrink-0 {{ request()->routeIs('observability.*') ? 'text-white' : 'text-slate-400 dark:text-stone-400 group-hover:text-blue-600 dark:group-hover:text-stone-200' }}"></i>
                             <span class="sidebar-item-label truncate">Observability</span>
                         </span>
-                        <span class="sidebar-item-badge px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase {{ request()->routeIs('observability.*') ? 'bg-white/20 text-white' : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300' }}">LIVE</span>
+                        <span class="sidebar-item-badge shrink-0 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase {{ request()->routeIs('observability.*') ? 'bg-white/20 text-white' : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300' }}">LIVE</span>
                     </a>
 
                     {{-- Admin Webhook Studio (Strictly Admin & Super Admin) --}}
@@ -171,7 +171,7 @@
                             <i class="bi bi-broadcast-pin text-base shrink-0 {{ request()->routeIs('webhooks.*') ? 'text-white' : 'text-slate-400 dark:text-stone-400 group-hover:text-blue-600 dark:group-hover:text-stone-200' }}"></i>
                             <span class="sidebar-item-label truncate">Webhook Studio</span>
                         </span>
-                        <span class="sidebar-item-badge px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase {{ request()->routeIs('webhooks.*') ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-stone-800 text-blue-700 dark:text-amber-300' }}">HMAC</span>
+                        <span class="sidebar-item-badge shrink-0 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase {{ request()->routeIs('webhooks.*') ? 'bg-white/20 text-white' : 'bg-blue-100 dark:bg-stone-800 text-blue-700 dark:text-amber-300' }}">HMAC</span>
                     </a>
 
                     @if(auth()->user()->isSuperAdmin())
@@ -193,7 +193,7 @@
     </div>
 
     {{-- Bottom Navigation & User Actions (Warm Dark Surface — Never Navy Blue in Dark Mode) --}}
-    <div id="sidebarBottomFooter" class="p-3 border-t border-slate-200/70 dark:border-stone-800/80 space-y-1 bg-slate-50/60 dark:bg-[#161412]">
+    <div id="sidebarBottomFooter" class="shrink-0 p-3 border-t border-slate-200/70 dark:border-stone-800/80 space-y-1 bg-slate-50/60 dark:bg-[#161412] overflow-hidden">
         <a href="{{ route('settings') }}"
            data-framer-nav
            data-sidebar-item
