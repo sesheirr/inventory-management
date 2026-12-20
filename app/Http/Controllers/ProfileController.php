@@ -2,19 +2,38 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Inertia;
 
 class ProfileController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        /** @var User $user */
+        $user = Auth::user();
+
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Profile/Index', [
+                'user' => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'phone' => $user->phone,
+                    'role_label' => $user->roleLabel(),
+                    'avatar_url' => $user->avatar_url,
+                ],
+                'csrfToken' => csrf_token(),
+            ]);
+        }
+
         return view('profile.index', [
-            'user' => Auth::user(),
+            'user' => $user,
         ]);
     }
 
@@ -66,18 +85,37 @@ class ProfileController extends Controller
         }
 
         $croppedAvatarData = (string) $request->input('cropped_avatar', '');
+        $tmpFiles = (array) $request->input('uploaded_tmp_files', []);
 
-        if ($request->hasFile('avatar')) {
-            $data['avatar'] = $this->storeAvatar($request->file('avatar'), $user);
-        } elseif (str_starts_with($croppedAvatarData, 'data:image/')) {
+        if (str_starts_with($croppedAvatarData, 'data:image/')) {
             $storedCrop = $this->storeCroppedAvatarDataUrl($croppedAvatarData, $user);
             if ($storedCrop !== null) {
                 $data['avatar'] = $storedCrop;
+            } elseif ($request->hasFile('avatar')) {
+                $data['avatar'] = $this->storeAvatar($request->file('avatar'), $user);
+            }
+        } elseif ($request->hasFile('avatar')) {
+            $data['avatar'] = $this->storeAvatar($request->file('avatar'), $user);
+        } elseif (! empty($tmpFiles[0]) && is_string($tmpFiles[0]) && str_starts_with($tmpFiles[0], 'tmp/uploads/') && ! str_contains($tmpFiles[0], '..')) {
+            if (Storage::disk('public')->exists($tmpFiles[0])) {
+                $ext = pathinfo($tmpFiles[0], PATHINFO_EXTENSION) ?: 'jpg';
+                $dest = 'avatars/avatar-'.$user->id.'-'.time().'.'.$ext;
+                Storage::disk('public')->copy($tmpFiles[0], $dest);
+                Storage::disk('public')->delete($tmpFiles[0]);
+                $data['avatar'] = $dest;
             }
         }
 
         $user->fill($data);
         $user->save();
+
+        ActivityLog::record(
+            'updated',
+            "Memperbarui informasi profil pribadi ({$user->name})",
+            $user,
+            $user->id,
+            $user->id
+        );
 
         return redirect()->route('profile')->with('success', 'Profil berhasil diperbarui.');
     }

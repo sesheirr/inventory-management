@@ -2,15 +2,69 @@
     "$schema": "https://www.schemastore.org/package.json",
     "private": true,
     "type": "module",
+    "author": {
+        "name": "fwzann-abd",
+        "url": "https://github.com/fwzann-abd"
+    },
+    "contributors": [
+        {
+            "name": "fwzann-abd",
+            "url": "https://github.com/fwzann-abd",
+            "role": "Lead Architect & Principal Contributor"
+        },
+        {
+            "name": "msayib",
+            "url": "https://github.com/msayib",
+            "role": "Co-Collaborator — Ideation, System Design, Architecture, Performance, Refactor, Tune-Up, UI/UX & Mobile-First High-Level Engineering"
+        }
+    ],
     "scripts": {
+        "setup": "node scripts/dev-cli.mjs setup",
+        "dev": "vite",
         "build": "vite build",
-        "dev": "vite"
+        "typecheck": "tsc --noEmit",
+        "start": "node scripts/dev-cli.mjs run",
+        "start:docker": "node scripts/dev-cli.mjs dev",
+        "install:docker": "node scripts/dev-cli.mjs setup --docker",
+        "tunnel": "node scripts/dev-cli.mjs tunnel",
+        "tunnel:local": "node scripts/dev-cli.mjs tunnel --local",
+        "tunnel:docker": "node scripts/dev-cli.mjs tunnel --docker",
+        "lan-https": "node scripts/lan-https-proxy.mjs",
+        "lint": "node scripts/dev-cli.mjs lint",
+        "test": "node scripts/dev-cli.mjs test",
+        "clean": "node scripts/dev-cli.mjs clean",
+        "doctor": "node scripts/dev-cli.mjs doctor",
+        "db:status": "node scripts/dev-cli.mjs db:status",
+        "db:local": "node scripts/dev-cli.mjs db:local",
+        "db:live": "node scripts/dev-cli.mjs db:live",
+        "db:sqlite": "node scripts/dev-cli.mjs db:sqlite"
     },
     "devDependencies": {
         "@tailwindcss/vite": "^4.0.0",
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0",
+        "@vitejs/plugin-react": "^6.1.2",
         "concurrently": "^9.0.1",
         "laravel-vite-plugin": "^3.1",
         "tailwindcss": "^4.0.0",
+        "typescript": "^5.9.3",
         "vite": "^8.0.0"
+    },
+    "dependencies": {
+        "@inertiajs/react": "^3.9.1",
+        "filepond": "^4.32.12",
+        "filepond-plugin-file-validate-size": "^2.2.8",
+        "filepond-plugin-file-validate-type": "^1.2.9",
+        "filepond-plugin-image-crop": "^2.0.6",
+        "filepond-plugin-image-exif-orientation": "^1.0.11",
+        "filepond-plugin-image-preview": "^4.6.12",
+        "lucide-react": "^1.58.0",
+        "motion": "^14.3.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "react-filepond": "^7.1.3",
+        "sonner": "^2.0.8",
+        "vaul": "^1.1.2",
+        "zustand": "^5.0.15"
     }
 }

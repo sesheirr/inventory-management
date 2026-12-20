@@ -3,12 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="author" content="fwzann-abd (https://github.com/fwzann-abd)">
+    <meta name="co-collaborator" content="msayib (https://github.com/msayib) — Ideation, System Design, Architecture, Performance, Refactor, Tune-Up, UI/UX & Mobile-First High-Level Engineering">
     <meta name="description" content="Sistem Informasi Manajemen Inventaris, Pemetaan Ruangan, dan Pelacakan Mutasi Aset TIK Dinas Komunikasi dan Informatika Kabupaten Garut.">
     <title>SIM-Inventaris TIK — Diskominfo Kabupaten Garut</title>
 
     <script>
         (function() {
-            var theme = localStorage.getItem('color-theme') || 'system';
+            var theme = localStorage.getItem('theme') || localStorage.getItem('color-theme') || 'system';
             var isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
             if (isDark) {
                 document.documentElement.classList.add('dark');
@@ -17,6 +19,7 @@
                 document.documentElement.classList.remove('dark');
                 document.documentElement.setAttribute('data-theme', 'light');
             }
+            document.documentElement.dataset.themeMode = theme;
         })();
     </script>
 
@@ -26,13 +29,14 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="bg-[#F8FAFC] dark:bg-[#090D16] text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white transition-colors duration-300 overflow-x-hidden">
+<body class="bg-[#F8FAFC] dark:bg-[#090D16] text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-600 selection:text-white overflow-x-hidden">
 
-    <!-- Subtle Technical Grid Backdrop -->
-    <div class="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
+    <!-- Subtle Technical Grid Backdrop + Slow-Drifting Random Color-Morphing Ambient Orbs -->
+    <div id="landingAmbientBackdrop" class="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">
         <div class="absolute inset-0 opacity-[0.035] dark:opacity-[0.055]" style="background-image: linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px); background-size: 40px 40px;"></div>
-        <div class="absolute -top-48 right-1/4 w-[38rem] h-[38rem] rounded-full bg-blue-600/8 dark:bg-blue-500/10 blur-3xl"></div>
-        <div class="absolute bottom-0 left-10 w-[30rem] h-[30rem] rounded-full bg-cyan-500/6 dark:bg-sky-500/8 blur-3xl"></div>
+        <div data-ambient-orb="a" class="landing-ambient-orb-a absolute -top-40 right-1/5 w-[38rem] h-[38rem] rounded-full bg-blue-600/10 dark:bg-blue-500/14 blur-3xl"></div>
+        <div data-ambient-orb="b" class="landing-ambient-orb-b absolute bottom-0 left-8 w-[32rem] h-[32rem] rounded-full bg-cyan-500/8 dark:bg-sky-500/12 blur-3xl"></div>
+        <div data-ambient-orb="c" class="landing-ambient-orb-c absolute top-1/3 left-1/2 -translate-x-1/2 w-[30rem] h-[30rem] rounded-full bg-indigo-500/7 dark:bg-violet-500/10 blur-3xl"></div>
     </div>
 
     <!-- Top Navigation Bar -->
@@ -422,11 +426,24 @@
             var caret = document.getElementById('landingThemeCaret');
             if (!btn || !menu) return;
 
-            function applyTheme(mode) {
+            function toggleLandingMenu(forceOpen) {
+                var willOpen = typeof forceOpen === 'boolean' ? forceOpen : menu.classList.contains('hidden');
+                btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+                if (caret) caret.style.transform = willOpen ? 'rotate(180deg)' : '';
+                if (typeof window.animateCollapsiblePanel === 'function') {
+                    window.animateCollapsiblePanel(menu, willOpen);
+                } else {
+                    menu.classList.toggle('hidden', !willOpen);
+                }
+            }
+
+            function commitLandingTheme(mode) {
+                localStorage.setItem('theme', mode);
                 localStorage.setItem('color-theme', mode);
                 var isDark = mode === 'dark' || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
                 document.documentElement.classList.toggle('dark', isDark);
                 document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+                document.documentElement.dataset.themeMode = mode;
 
                 var meta = {
                     light: { icon: 'bi-sun-fill text-amber-500', text: 'Terang' },
@@ -443,29 +460,38 @@
                 });
             }
 
-            applyTheme(localStorage.getItem('color-theme') || 'system');
+            function applyTheme(mode, animate) {
+                if (animate && typeof document.startViewTransition === 'function') {
+                    document.documentElement.setAttribute('data-theme-switching', '1');
+                    var vt = document.startViewTransition(function() {
+                        commitLandingTheme(mode);
+                    });
+                    vt.finished.finally(function() {
+                        document.documentElement.removeAttribute('data-theme-switching');
+                    });
+                } else {
+                    commitLandingTheme(mode);
+                }
+            }
+
+            applyTheme(localStorage.getItem('theme') || localStorage.getItem('color-theme') || 'system', false);
 
             btn.addEventListener('click', function(e) {
                 e.stopPropagation();
-                var hidden = menu.classList.toggle('hidden');
-                btn.setAttribute('aria-expanded', hidden ? 'false' : 'true');
-                if (caret) caret.style.transform = hidden ? '' : 'rotate(180deg)';
+                toggleLandingMenu();
             });
 
             menu.querySelectorAll('[data-landing-theme]').forEach(function(opt) {
-                opt.addEventListener('click', function() {
-                    applyTheme(opt.getAttribute('data-landing-theme'));
-                    menu.classList.add('hidden');
-                    btn.setAttribute('aria-expanded', 'false');
-                    if (caret) caret.style.transform = '';
+                opt.addEventListener('click', function(e) {
+                    e.stopPropagation();
+                    applyTheme(opt.getAttribute('data-landing-theme'), true);
+                    toggleLandingMenu(false);
                 });
             });
 
             document.addEventListener('click', function() {
                 if (!menu.classList.contains('hidden')) {
-                    menu.classList.add('hidden');
-                    btn.setAttribute('aria-expanded', 'false');
-                    if (caret) caret.style.transform = '';
+                    toggleLandingMenu(false);
                 }
             });
         })();

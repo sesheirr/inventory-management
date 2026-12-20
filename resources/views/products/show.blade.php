@@ -68,10 +68,11 @@
         <div data-framer-card class="rounded-2xl bg-white dark:bg-[#0f1b38] border border-slate-200/80 dark:border-slate-800/80 shadow-xs p-4 sm:p-6 text-center space-y-4">
             <div class="w-full aspect-square max-h-60 sm:max-h-none rounded-2xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800/80 flex items-center justify-center overflow-hidden p-3 skeleton-shimmer">
                 @if($product->image_url)
-                    <img src="{{ $product->image_url }}"
+                    <img id="productMainGalleryPreview"
+                         src="{{ $product->image_url }}"
                          alt="{{ $product->name }}"
                          onload="this.parentElement.classList.remove('skeleton-shimmer')"
-                         class="max-w-full max-h-full object-contain rounded-xl"
+                         class="max-w-full max-h-full object-contain rounded-xl transition-all duration-200"
                          onerror="this.onerror=null; this.src='{{ asset('images/fallback-torn-paper.svg') }}'; this.parentElement.classList.remove('skeleton-shimmer');">
                 @else
                     <img src="{{ asset('images/fallback-torn-paper.svg') }}"
@@ -80,6 +81,18 @@
                          class="w-36 h-36 object-contain opacity-85">
                 @endif
             </div>
+
+            @if(count($product->gallery_urls) > 1)
+                <div class="grid grid-cols-4 gap-2 pt-1">
+                    @foreach($product->gallery_urls as $idx => $gUrl)
+                        <button type="button"
+                                onclick="var mainImg = document.getElementById('productMainGalleryPreview'); if (mainImg) mainImg.src = '{{ $gUrl }}';"
+                                class="aspect-square rounded-xl overflow-hidden border-2 border-slate-200 dark:border-slate-700 hover:border-blue-500 focus:border-blue-600 transition-all cursor-pointer bg-slate-50 dark:bg-slate-900">
+                            <img src="{{ $gUrl }}" alt="Thumbnail {{ $idx + 1 }}" class="w-full h-full object-cover">
+                        </button>
+                    @endforeach
+                </div>
+            @endif
 
             {{-- Barcode Visual & Kode Barang Display with 1-Tap Copy --}}
             <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 text-center space-y-2">
@@ -235,7 +248,17 @@
                                             @endif
                                         </div>
                                         <p class="text-[11px] text-slate-400 truncate">
-                                            {{ $mut->user?->name ?? 'Sistem' }} • {{ \Carbon\Carbon::parse($mut->mutation_date)->format('d M Y') }}
+                                            Pengaju: {{ $mut->user?->name ?? 'Sistem' }}
+                                            @if($mut->approver)
+                                                • Izin: {{ $mut->approver->name }}
+                                            @endif
+                                            @if($mut->responsible_person_name)
+                                                • PJ: {{ $mut->responsible_person_name }}
+                                            @endif
+                                            @if($mut->receiver_name)
+                                                • Penerima: {{ $mut->receiver_name }}
+                                            @endif
+                                            • {{ \Carbon\Carbon::parse($mut->mutation_date)->format('d M Y') }}
                                         </p>
                                     </div>
                                 </div>
@@ -329,6 +352,20 @@
                             <option value="{{ $room->id }}">{{ $room->name }}</option>
                         @endforeach
                     </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Penanggung Jawab</label>
+                    <input type="text" name="responsible_person_name" maxlength="255" placeholder="Input manual nama PJ..."
+                           class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white">
+                </div>
+
+                <div class="space-y-1">
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Penerima Barang</label>
+                    <input type="text" name="receiver_name" maxlength="255" placeholder="Input manual nama penerima..."
+                           class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white">
                 </div>
             </div>
 

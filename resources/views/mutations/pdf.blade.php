@@ -150,8 +150,11 @@
                     <th style="width: 95px;">Jenis Mutasi</th>
                     <th style="width: 55px; text-align: center;">Jml</th>
                     <th>Ruangan Asal &rarr; Tujuan</th>
-                    <th style="width: 115px;">Diajukan Oleh</th>
-                    <th style="width: 90px; text-align: center;">Status</th>
+                    <th style="width: 105px;">Diajukan Oleh</th>
+                    <th style="width: 105px;">Diizinkan Oleh</th>
+                    <th style="width: 105px;">Penanggung Jawab</th>
+                    <th style="width: 105px;">Penerima</th>
+                    <th style="width: 80px; text-align: center;">Status</th>
                 </tr>
             </thead>
             <tbody>
@@ -171,6 +174,9 @@
                             {{ $mut->fromRoom?->name ?? '-' }} &rarr; {{ $mut->toRoom?->name ?? '-' }}
                         </td>
                         <td>{{ $mut->user?->name ?? 'Sistem' }}</td>
+                        <td>{{ $mut->approver?->name ?? ($mut->status === 'pending' ? 'Menunggu Admin' : '-') }}</td>
+                        <td>{{ $mut->responsible_person_name ?: '-' }}</td>
+                        <td>{{ $mut->receiver_name ?: '-' }}</td>
                         <td style="text-align: center;">
                             @if($mut->status === 'approved')
                                 <span class="badge badge-approved">Disetujui</span>
@@ -183,7 +189,7 @@
                     </tr>
                 @empty
                     <tr>
-                        <td colspan="8" style="text-align: center; padding: 20px; color: #64748b;">Tidak ada data mutasi barang.</td>
+                        <td colspan="11" style="text-align: center; padding: 20px; color: #64748b;">Tidak ada data mutasi barang.</td>
                     </tr>
                 @endforelse
             </tbody>

@@ -2,19 +2,52 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\User;
+use App\Notifications\UserLoggedInNotice;
 use App\Services\CaptchaGenerator;
+use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Inertia\Inertia;
 
 class AuthController extends Controller
 {
     public const QUICK_PROFILE_COOKIE = 'inv_quick_profile';
 
     public const QUICK_PROFILE_TTL_DAYS = 7;
+
+    /**
+     * Notify other users & broadcast realtime webhook event when someone logs in
+     */
+    private function dispatchUserLoginNotifications(User $actor, Request $request, string $method = 'standar'): void
+    {
+        try {
+            $otherUsers = User::where('id', '!=', $actor->id)->get();
+            if ($otherUsers->isNotEmpty()) {
+                Notification::send($otherUsers, new UserLoggedInNotice($actor, $request->ip(), $method));
+            }
+
+            app(WebhookDispatcher::class)->broadcast(
+                'user.login',
+                [
+                    'id' => $actor->id,
+                    'name' => $actor->name,
+                    'email' => $actor->email,
+                    'role' => $actor->roleLabel(),
+                    'ip' => $request->ip(),
+                    'method' => $method,
+                ],
+                $actor
+            );
+        } catch (\Throwable $e) {
+            // Non-blocking notification
+        }
+    }
 
     /**
      * Resolve and validate 7-day saved quick login profile from cookie
@@ -120,6 +153,14 @@ class AuthController extends Controller
         $captchaSvg = CaptchaGenerator::generateSVG();
         $savedProfile = $this->resolveSavedProfile($request);
 
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Auth/Login', [
+                'securityChallengeSvg' => $captchaSvg,
+                'savedQuickProfile' => $savedProfile,
+                'csrfToken' => csrf_token(),
+            ]);
+        }
+
         return view('auth.login', [
             'captchaSvg' => $captchaSvg,
             'savedProfile' => $savedProfile,
@@ -165,6 +206,15 @@ class AuthController extends Controller
 
             /** @var User $user */
             $user = Auth::user();
+            ActivityLog::record(
+                'login',
+                "Pengguna {$user->name} ({$user->email}) berhasil masuk ke sistem",
+                $user,
+                $user->id,
+                $user->id
+            );
+            $this->dispatchUserLoginNotifications($user, $request, 'standar');
+
             $redirect = redirect()->route('dashboard')->with('success', 'Login berhasil!');
 
             if ($remember && $user) {
@@ -202,6 +252,15 @@ class AuthController extends Controller
         Auth::login($user, true);
         $request->session()->regenerate();
 
+        ActivityLog::record(
+            'login',
+            "Pengguna {$user->name} masuk menggunakan profil login cepat (Quick Sign-In)",
+            $user,
+            $user->id,
+            $user->id
+        );
+        $this->dispatchUserLoginNotifications($user, $request, 'quick');
+
         return redirect()->route('dashboard')
             ->with('success', 'Selamat datang kembali, '.$user->name.'!');
     }
@@ -225,9 +284,16 @@ class AuthController extends Controller
     /**
      * Tampilkan register form
      */
-    public function showRegister()
+    public function showRegister(Request $request)
     {
         $captchaSvg = CaptchaGenerator::generateSVG();
+
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Auth/Register', [
+                'securityChallengeSvg' => $captchaSvg,
+                'csrfToken' => csrf_token(),
+            ]);
+        }
 
         return view('auth.register', [
             'captchaSvg' => $captchaSvg,
@@ -259,12 +325,20 @@ class AuthController extends Controller
             ])->withInput();
         }
 
-        User::create([
+        $newUser = User::create([
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
             'role' => 'user',
         ]);
+
+        ActivityLog::record(
+            'created',
+            "Mendaftarkan akun pengguna baru {$newUser->name} ({$newUser->email})",
+            $newUser,
+            $newUser->id,
+            $newUser->id
+        );
 
         return redirect()->route('login')->with('success', 'Akun berhasil dibuat, silakan login.');
     }
@@ -274,6 +348,18 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
+        /** @var User|null $user */
+        $user = Auth::user();
+        if ($user) {
+            ActivityLog::record(
+                'logout',
+                "Pengguna {$user->name} ({$user->email}) keluar dari sistem",
+                $user,
+                $user->id,
+                $user->id
+            );
+        }
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();

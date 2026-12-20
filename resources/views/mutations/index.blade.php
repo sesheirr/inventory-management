@@ -121,7 +121,7 @@
                 <div class="relative flex-1 min-w-0">
                     <i class="bi bi-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs pointer-events-none"></i>
                     <input type="text" id="realtimeSearch" name="search" value="{{ $search ?? '' }}"
-                           placeholder="Cari nama barang, kode, petugas, atau catatan..."
+                           placeholder="Cari barang, kode, pengaju, penerima, PJ, atau catatan..."
                            class="w-full pl-9 pr-4 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-colors" autocomplete="off">
                 </div>
 
@@ -206,13 +206,14 @@
                 <thead>
                     <tr class="bg-slate-50/80 dark:bg-slate-900/50 border-b border-slate-100 dark:border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                         <th class="px-4 py-3.5 whitespace-nowrap">Tanggal & Ref</th>
-                        <th class="px-5 py-3.5 min-w-[260px] lg:min-w-[330px] w-[32%]">Nama Barang</th>
-                        <th class="px-3.5 py-3.5 whitespace-nowrap">Jenis</th>
+                        <th class="px-4 py-3.5 min-w-[200px] lg:min-w-[240px] w-[24%]">Nama Barang</th>
+                        <th class="px-3 py-3.5 whitespace-nowrap">Jenis</th>
                         <th class="px-3 py-3.5 text-center whitespace-nowrap">Jml</th>
-                        <th class="px-3.5 py-3.5">Dari</th>
-                        <th class="px-3.5 py-3.5">Ke</th>
-                        <th class="px-3.5 py-3.5 max-w-[120px] lg:max-w-[155px] w-[12%]">Catatan</th>
-                        <th class="px-3.5 py-3.5 whitespace-nowrap">Status</th>
+                        <th class="px-3 py-3.5">Dari</th>
+                        <th class="px-3 py-3.5">Ke</th>
+                        <th class="px-3.5 py-3.5 min-w-[175px]">Pihak Terkait</th>
+                        <th class="px-3 py-3.5 max-w-[120px] lg:max-w-[140px]">Catatan</th>
+                        <th class="px-3 py-3.5 whitespace-nowrap">Status</th>
                         <th class="px-4 py-3.5 text-right whitespace-nowrap">Aksi</th>
                     </tr>
                 </thead>
@@ -227,7 +228,7 @@
                                 <div class="font-bold text-slate-700 dark:text-slate-200">{{ optional($mutation->mutation_date)->format('d/m/Y') }}</div>
                                 <a href="{{ route('mutations.show', $mutation) }}" class="text-[10px] font-mono font-semibold text-blue-600 dark:text-blue-400 hover:underline">{{ $rowRef }}</a>
                             </td>
-                            <td class="px-5 py-3.5 min-w-[260px] lg:min-w-[330px]">
+                            <td class="px-4 py-3.5 min-w-[200px] lg:min-w-[240px]">
                                 <div class="space-y-1">
                                     <a href="{{ route('mutations.show', $mutation) }}" class="block font-bold text-slate-900 dark:text-white hover:text-blue-600 dark:hover:text-blue-400 transition-colors leading-snug">
                                         {{ $mutation->product->name ?? '-' }}
@@ -273,13 +274,39 @@
                             <td class="px-3 py-3.5 text-center font-bold text-slate-900 dark:text-white tabular-nums">
                                 {{ $mutation->quantity }}
                             </td>
-                            <td class="px-3.5 py-3.5 text-xs text-slate-600 dark:text-slate-400">
+                            <td class="px-3 py-3.5 text-xs text-slate-600 dark:text-slate-400">
                                 {{ $mutation->fromRoom?->name ?? '-' }}
                             </td>
-                            <td class="px-3.5 py-3.5 text-xs text-slate-600 dark:text-slate-400">
+                            <td class="px-3 py-3.5 text-xs text-slate-600 dark:text-slate-400">
                                 {{ $mutation->toRoom?->name ?? '-' }}
                             </td>
-                            <td class="px-3.5 py-3.5 text-xs text-slate-500 dark:text-slate-400 max-w-[120px] lg:max-w-[155px]">
+                            <td class="px-3.5 py-3.5 text-[11px] min-w-[175px]">
+                                <div class="space-y-1 leading-tight">
+                                    <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300" title="Pengaju">
+                                        <span class="text-[9px] font-bold uppercase text-slate-400 w-10 shrink-0">Ajuan</span>
+                                        <span class="font-semibold truncate max-w-[125px]">{{ $mutation->user?->name ?? '-' }}</span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300" title="Pemberi Izin">
+                                        <span class="text-[9px] font-bold uppercase text-slate-400 w-10 shrink-0">Izin</span>
+                                        <span class="font-semibold truncate max-w-[125px] {{ $mutation->approver ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400' }}">
+                                            {{ $mutation->approver?->name ?? ($mutation->status === 'pending' ? 'Menunggu' : '-') }}
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300" title="Penanggung Jawab">
+                                        <span class="text-[9px] font-bold uppercase text-slate-400 w-10 shrink-0">PJ</span>
+                                        <span class="truncate max-w-[125px] {{ $mutation->responsible_person_name ? 'font-medium text-slate-800 dark:text-slate-200' : 'text-slate-400 italic' }}">
+                                            {{ $mutation->responsible_person_name ?: '-' }}
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300" title="Penerima Barang">
+                                        <span class="text-[9px] font-bold uppercase text-slate-400 w-10 shrink-0">Terima</span>
+                                        <span class="truncate max-w-[125px] {{ $mutation->receiver_name ? 'font-medium text-slate-800 dark:text-slate-200' : 'text-slate-400 italic' }}">
+                                            {{ $mutation->receiver_name ?: '-' }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="px-3 py-3.5 text-xs text-slate-500 dark:text-slate-400 max-w-[120px] lg:max-w-[140px]">
                                 <div class="truncate" title="{{ $mutation->note ?: 'Tanpa catatan' }}">
                                     {{ $mutation->note ?: '-' }}
                                 </div>
@@ -317,13 +344,9 @@
                             <td class="px-4 py-3.5 text-right whitespace-nowrap">
                                 <div class="inline-flex items-center justify-end gap-1.5 flex-nowrap">
                                     @if($mutation->status === 'pending' && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()))
-                                        <form action="{{ route('mutations.approve', $mutation) }}" method="POST" class="inline-flex m-0 shrink-0" onsubmit="return confirm('Setujui mutasi ini?');">
-                                            @csrf
-                                            @method('PATCH')
-                                            <button type="submit" class="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white bg-emerald-600 hover:bg-emerald-700 active:scale-90 transition-all shadow-2xs cursor-pointer shrink-0" title="Setujui" aria-label="Setujui">
-                                                <i class="bi bi-check-lg text-sm"></i>
-                                            </button>
-                                        </form>
+                                        <button type="button" data-modal-target="approveModal{{ $mutation->id }}" class="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white bg-emerald-600 hover:bg-emerald-700 active:scale-90 transition-all shadow-2xs cursor-pointer shrink-0" title="Setujui" aria-label="Setujui">
+                                            <i class="bi bi-check-lg text-sm"></i>
+                                        </button>
 
                                         <button type="button" data-modal-target="rejectModal{{ $mutation->id }}" class="w-8 h-8 rounded-lg inline-flex items-center justify-center text-rose-600 bg-rose-50 dark:bg-rose-950/30 hover:bg-rose-600 hover:text-white active:scale-90 transition-all cursor-pointer shrink-0" title="Tolak" aria-label="Tolak">
                                             <i class="bi bi-x-lg text-sm"></i>
@@ -348,7 +371,7 @@
                         </tr>
                     @empty
                         <tr>
-                            <td colspan="9" class="px-6 py-10 text-center text-slate-400 dark:text-slate-500">
+                            <td colspan="10" class="px-6 py-10 text-center text-slate-400 dark:text-slate-500">
                                 <i class="bi bi-arrow-left-right text-3xl mb-2 block text-slate-300 dark:text-slate-600"></i>
                                 Tidak ada data mutasi.
                             </td>
@@ -413,6 +436,25 @@
                         <span class="truncate font-bold text-slate-800 dark:text-slate-200">{{ $mutation->toRoom?->name ?? '-' }}</span>
                     </div>
 
+                    <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+                        <div class="px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/80 min-w-0">
+                            <span class="text-slate-400 block">Pengaju</span>
+                            <span class="font-bold text-slate-700 dark:text-slate-200 truncate block">{{ $mutation->user?->name ?? '-' }}</span>
+                        </div>
+                        <div class="px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/80 min-w-0">
+                            <span class="text-slate-400 block">Izin Admin</span>
+                            <span class="font-bold truncate block {{ $mutation->approver ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400' }}">{{ $mutation->approver?->name ?? ($mutation->status === 'pending' ? 'Menunggu' : '-') }}</span>
+                        </div>
+                        <div class="px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/80 min-w-0">
+                            <span class="text-slate-400 block">Penanggung Jawab</span>
+                            <span class="font-bold truncate block {{ $mutation->responsible_person_name ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 italic' }}">{{ $mutation->responsible_person_name ?: '-' }}</span>
+                        </div>
+                        <div class="px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-900/40 border border-slate-100 dark:border-slate-800/80 min-w-0">
+                            <span class="text-slate-400 block">Penerima</span>
+                            <span class="font-bold truncate block {{ $mutation->receiver_name ? 'text-slate-700 dark:text-slate-200' : 'text-slate-400 italic' }}">{{ $mutation->receiver_name ?: '-' }}</span>
+                        </div>
+                    </div>
+
                     <div class="flex items-center justify-between gap-1.5 pt-1">
                         <div class="flex items-center gap-1.5 flex-1 min-w-0">
                             <a href="{{ route('mutations.show', $mutation) }}" class="flex-1 py-1.5 px-3 rounded-lg text-center text-[11px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 transition-colors">
@@ -428,16 +470,13 @@
                         {{-- Equal-Sized Icon Approval Buttons on Mobile (Setujui / Tolak) --}}
                         @if($mutation->status === 'pending' && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()))
                             <div class="flex items-center gap-1.5 shrink-0">
-                                <form action="{{ route('mutations.approve', $mutation) }}" method="POST" class="inline-flex m-0 shrink-0">
-                                    @csrf
-                                    @method('PATCH')
-                                    <button type="submit"
-                                            class="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white bg-emerald-600 hover:bg-emerald-700 active:scale-90 transition-all shadow-2xs cursor-pointer shrink-0"
-                                            title="Setujui"
-                                            aria-label="Setujui">
-                                        <i class="bi bi-check-lg text-sm"></i>
-                                    </button>
-                                </form>
+                                <button type="button"
+                                        data-modal-target="approveModal{{ $mutation->id }}"
+                                        class="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white bg-emerald-600 hover:bg-emerald-700 active:scale-90 transition-all shadow-2xs cursor-pointer shrink-0"
+                                        title="Setujui"
+                                        aria-label="Setujui">
+                                    <i class="bi bi-check-lg text-sm"></i>
+                                </button>
                                 <button type="button"
                                         data-modal-target="rejectModal{{ $mutation->id }}"
                                         class="w-8 h-8 rounded-lg inline-flex items-center justify-center text-rose-600 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-600 hover:text-white active:scale-90 transition-all cursor-pointer shrink-0"
@@ -473,6 +512,51 @@
 <div id="mutationModals">
 @foreach($mutations as $mutation)
     @if($mutation->status === 'pending' && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()))
+        <div id="approveModal{{ $mutation->id }}" class="modal-container responsive-bottom-sheet fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+            <div class="sheet-dialog relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 animate-fade-in">
+                <div class="sheet-grab-handle w-11 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3 sm:hidden"></div>
+                <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
+                    <div>
+                        <h3 class="text-sm sm:text-base font-extrabold text-emerald-600 dark:text-emerald-400">Setujui Mutasi</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Konfirmasi atau isi manual PJ &amp; penerima barang</p>
+                    </div>
+                    <button type="button" data-modal-close class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg cursor-pointer">
+                        <i class="bi bi-x-lg text-xs"></i>
+                    </button>
+                </div>
+
+                <form action="{{ route('mutations.approve', $mutation) }}" method="POST" class="space-y-4">
+                    @csrf
+                    @method('PATCH')
+
+                    <p class="text-xs text-slate-600 dark:text-slate-400">
+                        Barang: <strong class="text-slate-900 dark:text-white">{{ $mutation->product->name ?? '-' }}</strong> ({{ $mutation->quantity }} unit)
+                    </p>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Penanggung Jawab</label>
+                        <input type="text" name="responsible_person_name" maxlength="255" value="{{ $mutation->responsible_person_name }}" placeholder="Nama penanggung jawab mutasi..."
+                               class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-colors">
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">Penerima Barang</label>
+                        <input type="text" name="receiver_name" maxlength="255" value="{{ $mutation->receiver_name }}" placeholder="Nama penerima barang di lokasi..."
+                               class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-colors">
+                    </div>
+
+                    <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+                        <button type="button" data-modal-close class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 cursor-pointer">
+                            Batal
+                        </button>
+                        <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs cursor-pointer">
+                            Setujui Mutasi
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
         <div id="rejectModal{{ $mutation->id }}" class="modal-container responsive-bottom-sheet fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
             <div class="sheet-dialog relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6 animate-fade-in">
                 <div class="sheet-grab-handle w-11 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3 sm:hidden"></div>

@@ -5,6 +5,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LiveStateController;
+use App\Http\Controllers\MediaUploadController;
 use App\Http\Controllers\MutationController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ObservabilityController;
@@ -13,19 +14,22 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoomController;
 use App\Http\Controllers\ShareController;
 use App\Http\Controllers\UserManagementController;
+use App\Http\Controllers\WebhookController;
 use App\Models\Category;
 use App\Models\Mutation;
 use App\Models\Product;
 use App\Models\Room;
 use App\Models\User;
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 
 // ==========================================
 // PUBLIC ROUTES, LANDING PAGE & DEEP LINK SHARE
 // ==========================================
-Route::get('/', function () {
+Route::get('/', function (Request $request) {
     $metrics = [
         'products' => 20,
         'total_stock' => 142,
@@ -46,6 +50,13 @@ Route::get('/', function () {
         // Fallback to default metrics if DB is not yet migrated
     }
 
+    if ($request->header('X-Inertia') || $request->boolean('v2')) {
+        return Inertia::render('Welcome', [
+            'metrics' => $metrics,
+            'authenticated' => auth()->check(),
+        ]);
+    }
+
     return view('welcome', ['metrics' => $metrics]);
 })->name('landing');
 
@@ -64,6 +75,43 @@ Route::get('/s/{code}', [ShareController::class, 'resolve'])
     ->where('code', '[A-Za-z0-9\-]+')
     ->name('share.short');
 
+// Built-in Local Webhook Receiver Endpoint (Exempt from CSRF for HMAC-SHA256 Webhook Pings)
+Route::match(['get', 'post'], '/api/webhooks/receiver', [WebhookController::class, 'receive'])
+    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->name('webhooks.receiver');
+
+// Local Network (LAN) HTTPS Root CA & Info Endpoints for Mobile Chrome PWA Installation
+Route::get('/lan-ca.crt', function () {
+    $certPath = storage_path('certs/lan-ca.crt');
+    if (! file_exists($certPath)) {
+        $certPath = public_path('lan-ca.crt');
+    }
+    abort_unless(file_exists($certPath), 404, 'Sertifikat Root CA LAN belum dibuat.');
+
+    return response()->file($certPath, [
+        'Content-Type' => 'application/x-x509-ca-cert',
+        'Content-Disposition' => 'attachment; filename="Inventaris-Diskominfo-LAN-CA.crt"',
+        'Cache-Control' => 'no-store',
+    ]);
+})->name('lan.ca.cert');
+
+Route::get('/api/lan-https-info', function (Request $request) {
+    $metaPath = storage_path('certs/lan-meta.json');
+    $meta = file_exists($metaPath) ? (json_decode((string) file_get_contents($metaPath), true) ?: []) : [];
+    $host = $request->getHost();
+    $httpsPort = (int) ($meta['https_port'] ?? 8443);
+    $primaryIp = (string) ($meta['primary_ip'] ?? $host);
+    $targetHost = filter_var($host, FILTER_VALIDATE_IP) ? $host : $primaryIp;
+
+    return response()->json([
+        'ok' => true,
+        'https_url' => "https://{$targetHost}:{$httpsPort}",
+        'ca_cert_url' => url('/lan-ca.crt'),
+        'https_port' => $httpsPort,
+        'lan_ip' => $targetHost,
+    ]);
+})->name('lan.https.info');
+
 // ==========================================
 // AUTH ROUTES (Guest / Belum Login)
 // ==========================================
@@ -76,7 +124,13 @@ Route::middleware('guest')->group(function () {
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register']);
 
-    Route::get('/forgot-password', function () {
+    Route::get('/forgot-password', function (Request $request) {
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Auth/ForgotPassword', [
+                'csrfToken' => csrf_token(),
+            ]);
+        }
+
         return view('auth.forgot-password');
     })->name('password.request');
 
@@ -115,15 +169,23 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::resource('categories', CategoryController::class)->only(['edit', 'update', 'destroy']);
     Route::resource('rooms', RoomController::class)->except(['index', 'show']);
 
-    // Mutasi (Hapus & Approval)
+    // Mutasi (Hapus, Approval & Pengaturan Pihak Terkait)
     Route::delete('mutations/{mutation}', [MutationController::class, 'destroy'])->name('mutations.destroy');
     Route::patch('mutations/{mutation}/approve', [MutationController::class, 'approve'])->name('mutations.approve');
     Route::patch('mutations/{mutation}/reject', [MutationController::class, 'reject'])->name('mutations.reject');
+    Route::patch('mutations/{mutation}/parties', [MutationController::class, 'updateParties'])->name('mutations.parties.update');
 
-    // Log Aktivitas & Observability / Telescope
+    // Log Aktivitas, Observability / Telescope, & Webhook Studio (Admin & Super Admin Only)
     Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
     Route::get('/observability', [ObservabilityController::class, 'index'])->name('observability.index');
+    Route::get('/observability/metrics', [ObservabilityController::class, 'metrics'])->name('observability.metrics');
     Route::post('/observability/clear', [ObservabilityController::class, 'clear'])->name('observability.clear');
+
+    Route::get('/webhooks', [WebhookController::class, 'index'])->name('webhooks.index');
+    Route::post('/webhooks', [WebhookController::class, 'store'])->name('webhooks.store');
+    Route::patch('/webhooks/{webhook}/toggle', [WebhookController::class, 'toggle'])->name('webhooks.toggle');
+    Route::delete('/webhooks/{webhook}', [WebhookController::class, 'destroy'])->name('webhooks.destroy');
+    Route::post('/webhooks/{webhook}/ping', [WebhookController::class, 'ping'])->name('webhooks.ping');
 });
 
 // ==========================================
@@ -147,12 +209,21 @@ Route::middleware('auth')->group(function () {
 
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
-    // Semi-Realtime Live State Sync API
+    // Async FilePond Multi-Media Temporary Uploader
+    Route::post('/uploads/tmp', [MediaUploadController::class, 'storeTemporary'])->name('uploads.tmp.store');
+    Route::delete('/uploads/tmp', [MediaUploadController::class, 'destroyTemporary'])->name('uploads.tmp.destroy');
+
+    // Semi-Realtime Live State Sync & Webhook Notification Stream API
     Route::get('/api/live-state', [LiveStateController::class, 'index'])->name('live.state');
+    Route::get('/api/webhooks/stream', [LiveStateController::class, 'webhookStream'])->name('webhooks.stream');
 
     // Dashboard & Settings
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
-    Route::get('/settings', function () {
+    Route::get('/settings', function (Request $request) {
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Settings/Index');
+        }
+
         return view('settings', ['user' => auth()->user()]);
     })->name('settings');
 

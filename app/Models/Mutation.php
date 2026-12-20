@@ -15,6 +15,8 @@ class Mutation extends Model
     protected $fillable = [
         'product_id',
         'user_id',
+        'responsible_person_name',
+        'receiver_name',
         'type',
         'quantity',
         'from_room_id',

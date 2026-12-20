@@ -186,6 +186,63 @@
                 </div>
             </div>
 
+            {{-- Pihak Terkait (Input Manual Penanggung Jawab & Penerima Barang) --}}
+            <div class="p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                        <i class="bi bi-people text-blue-600 dark:text-blue-400"></i>
+                        <span>Penanggung Jawab &amp; Penerima Barang</span>
+                    </div>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-300 border border-blue-500/20">
+                        Input Manual
+                    </span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div class="space-y-1.5">
+                        <label for="responsible_person_name" class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                            Penanggung Jawab
+                        </label>
+                        <input type="text"
+                               name="responsible_person_name"
+                               id="responsible_person_name"
+                               maxlength="255"
+                               value="{{ old('responsible_person_name') }}"
+                               placeholder="Nama penanggung jawab mutasi..."
+                               class="w-full px-4 py-2.5 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-colors placeholder-slate-400">
+                        @error('responsible_person_name')<p class="text-xs text-rose-500">{{ $message }}</p>@enderror
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label for="receiver_name" class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                            Penerima Barang
+                        </label>
+                        <input type="text"
+                               name="receiver_name"
+                               id="receiver_name"
+                               maxlength="255"
+                               value="{{ old('receiver_name') }}"
+                               placeholder="Nama penerima barang di lokasi..."
+                               class="w-full px-4 py-2.5 rounded-xl text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-colors placeholder-slate-400">
+                        @error('receiver_name')<p class="text-xs text-rose-500">{{ $message }}</p>@enderror
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+                    <span>
+                        <i class="bi bi-person-check text-blue-600 dark:text-blue-400 me-1"></i>
+                        Diajukan oleh: <strong class="text-slate-700 dark:text-slate-200">{{ auth()->user()?->name ?? 'Pengguna' }}</strong>
+                    </span>
+                    <span>
+                        @if(auth()->user()?->isAdmin())
+                            Izin otomatis oleh Admin &bull; Penerima non-akun dapat diubah kapan saja.
+                        @else
+                            Admin dapat menetapkan/memperbarui nama penerima saat persetujuan.
+                        @endif
+                    </span>
+                </div>
+            </div>
+
             {{-- Catatan --}}
             <div class="space-y-1.5">
                 <label class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">

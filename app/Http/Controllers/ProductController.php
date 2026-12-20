@@ -3,18 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Exports\BarangExport;
+use App\Models\ActivityLog;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Room;
 use App\Models\User;
 use App\Notifications\LowStockAlert;
 use App\Notifications\ProductCreatedNotice;
+use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Inertia\Inertia;
 use Maatwebsite\Excel\Facades\Excel;
 
 class ProductController extends Controller
@@ -43,6 +47,15 @@ class ProductController extends Controller
             'low_stock' => Product::where('stock', '>', 0)->where('stock', '<=', 5)->count(),
             'out_of_stock' => Product::where(fn ($q) => $q->where('status', 'out_of_stock')->orWhere('stock', '<=', 0))->count(),
         ];
+
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Products/Index', [
+                'products' => $products,
+                'summary' => $summary,
+                'categories' => $categories,
+                'rooms' => $rooms,
+            ]);
+        }
 
         return view('products.index', compact(
             'products',
@@ -113,10 +126,19 @@ class ProductController extends Controller
         return $productsQuery;
     }
 
-    public function create()
+    public function create(Request $request)
     {
         $categories = Category::orderBy('name')->get();
         $rooms = Room::orderBy('name')->get();
+
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Products/Form', [
+                'mode' => 'create',
+                'categories' => $categories,
+                'rooms' => $rooms,
+                'csrfToken' => csrf_token(),
+            ]);
+        }
 
         return view('products.create', compact('categories', 'rooms'));
     }
@@ -142,9 +164,15 @@ class ProductController extends Controller
             'stock' => ['required', 'integer', 'min:0'],
             'price' => ['nullable', 'numeric', 'min:0'],
             'status' => ['required', 'in:active,inactive,out_of_stock'],
-            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'images' => ['nullable', 'array', 'max:8'],
+            'images.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'uploaded_tmp_files' => ['nullable', 'array', 'max:8'],
+            'uploaded_tmp_files.*' => ['string', 'max:255'],
             'barcode' => ['nullable', 'string', 'max:50', 'regex:/^[A-Z0-9\-]+$/', Rule::unique('products', 'barcode')],
         ]);
+
+        unset($data['images'], $data['uploaded_tmp_files']);
 
         $data = $this->resolveCategoryData($data, $request);
         $data = $this->resolveRoomData($data, $request);
@@ -159,9 +187,7 @@ class ProductController extends Controller
 
         $product = Product::create($data);
 
-        if ($request->hasFile('image')) {
-            $this->attachProductImage($product, $request->file('image'));
-        }
+        $this->attachMultiProductMedia($product, $request);
 
         // BARCODE FEATURE: generate otomatis jika tidak diisi
         if (empty($product->barcode)) {
@@ -174,7 +200,7 @@ class ProductController extends Controller
         return redirect()->route('products.index')->with('success', 'Barang berhasil disimpan.');
     }
 
-    public function show(Product $product)
+    public function show(Request $request, Product $product)
     {
         $product->load([
             'category',
@@ -184,13 +210,49 @@ class ProductController extends Controller
         ]);
         $rooms = Room::orderBy('name')->get();
 
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Products/Show', [
+                'product' => [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'kode_barang' => $product->kode_barang,
+                    'barcode' => $product->barcode,
+                    'stock' => (int) $product->stock,
+                    'status_label' => $product->status_label,
+                    'category_name' => $product->category_name,
+                    'room_name' => $product->room_name,
+                    'image_url' => $product->image_url,
+                    'gallery_urls' => $product->gallery_urls,
+                ],
+                'rooms' => $rooms,
+            ]);
+        }
+
         return view('products.show', compact('product', 'rooms'));
     }
 
-    public function edit(Product $product)
+    public function edit(Request $request, Product $product)
     {
         $categories = Category::orderBy('name')->get();
         $rooms = Room::orderBy('name')->get();
+
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Products/Form', [
+                'mode' => 'edit',
+                'product' => [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'kode_barang' => $product->kode_barang,
+                    'barcode' => $product->barcode,
+                    'stock' => (int) $product->stock,
+                    'status' => $product->status,
+                    'gallery_urls' => $product->gallery_urls,
+                ],
+                'categories' => $categories,
+                'rooms' => $rooms,
+                'csrfToken' => csrf_token(),
+            ]);
+        }
 
         return view('products.edit', compact('product', 'categories', 'rooms'));
     }
@@ -216,9 +278,15 @@ class ProductController extends Controller
             'stock' => ['required', 'integer', 'min:0'],
             'price' => ['nullable', 'numeric', 'min:0'],
             'status' => ['required', 'in:active,inactive,out_of_stock'],
-            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'images' => ['nullable', 'array', 'max:8'],
+            'images.*' => ['file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:8192'],
+            'uploaded_tmp_files' => ['nullable', 'array', 'max:8'],
+            'uploaded_tmp_files.*' => ['string', 'max:255'],
             'barcode' => ['nullable', 'string', 'max:50', 'regex:/^[A-Z0-9\-]+$/', Rule::unique('products', 'barcode')->ignore($product->id)],
         ]);
+
+        unset($data['images'], $data['uploaded_tmp_files']);
 
         $data = $this->resolveCategoryData($data, $request);
         $data = $this->resolveRoomData($data, $request, $product);
@@ -234,9 +302,15 @@ class ProductController extends Controller
             $product->save();
         }
 
-        if ($request->hasFile('image')) {
-            $product->clearMediaCollection('images');
-            $this->attachProductImage($product, $request->file('image'));
+        $hasNewMedia = $request->hasFile('image')
+            || $request->hasFile('images')
+            || ! empty($request->input('uploaded_tmp_files'));
+
+        if ($hasNewMedia) {
+            if ($request->hasFile('image') && ! $request->hasFile('images') && empty($request->input('uploaded_tmp_files'))) {
+                $product->clearMediaCollection('images');
+            }
+            $this->attachMultiProductMedia($product, $request);
         } elseif ($request->boolean('remove_image')) {
             $product->clearMediaCollection('images');
         }
@@ -296,8 +370,56 @@ class ProductController extends Controller
                     Notification::send($admins, new LowStockAlert($product));
                 }
             }
+
+            $dispatcher = app(WebhookDispatcher::class);
+            $dispatcher->broadcast(
+                $isCreated ? 'product.created' : 'product.updated',
+                [
+                    'id' => $product->id,
+                    'name' => $product->name,
+                    'kode_barang' => $product->kode_barang,
+                    'stock' => (int) $product->stock,
+                    'room' => $product->room_name,
+                ],
+                $actor
+            );
+
+            if ((int) $product->stock <= 5 || $product->status === 'out_of_stock') {
+                $dispatcher->broadcast(
+                    'stock.low',
+                    [
+                        'id' => $product->id,
+                        'name' => $product->name,
+                        'stock' => (int) $product->stock,
+                    ],
+                    $actor
+                );
+            }
         } catch (\Throwable $e) {
             // Non-blocking notification
+        }
+    }
+
+    private function attachMultiProductMedia(Product $product, Request $request): void
+    {
+        if ($request->hasFile('image')) {
+            $this->attachProductImage($product, $request->file('image'));
+        }
+
+        if ($request->hasFile('images')) {
+            foreach ((array) $request->file('images') as $imgFile) {
+                if ($imgFile instanceof UploadedFile) {
+                    $this->attachProductImage($product, $imgFile);
+                }
+            }
+        }
+
+        $tmpFiles = (array) $request->input('uploaded_tmp_files', []);
+        foreach ($tmpFiles as $tmpPath) {
+            $cleanPath = trim((string) $tmpPath);
+            if ($cleanPath !== '' && str_starts_with($cleanPath, 'tmp/uploads/') && ! str_contains($cleanPath, '..')) {
+                $this->attachProductImageFromTmpPath($product, $cleanPath);
+            }
         }
     }
 
@@ -307,7 +429,9 @@ class ProductController extends Controller
         $dataUri = $this->buildImageDataUri($file);
 
         try {
-            $product->addMediaFromRequest('image')
+            $product->addMedia($file->getRealPath())
+                ->preservingOriginal()
+                ->usingFileName($file->getClientOriginalName() ?: basename((string) $storedPath))
                 ->withCustomProperties(array_filter([
                     'legacy_path' => $storedPath,
                     'data_url' => $dataUri,
@@ -315,6 +439,32 @@ class ProductController extends Controller
                 ->toMediaCollection('images');
         } catch (\Throwable $e) {
             // Media library fallback already stored in public/products
+        }
+    }
+
+    private function attachProductImageFromTmpPath(Product $product, string $tmpPath): void
+    {
+        try {
+            if (! Storage::disk('public')->exists($tmpPath)) {
+                return;
+            }
+
+            $filename = basename($tmpPath);
+            $permanentPath = 'products/'.$filename;
+            Storage::disk('public')->copy($tmpPath, $permanentPath);
+
+            $fullPath = Storage::disk('public')->path($permanentPath);
+            $product->addMedia($fullPath)
+                ->preservingOriginal()
+                ->usingFileName($filename)
+                ->withCustomProperties([
+                    'legacy_path' => $permanentPath,
+                ])
+                ->toMediaCollection('images');
+
+            Storage::disk('public')->delete($tmpPath);
+        } catch (\Throwable $e) {
+            // Non-blocking fallback
         }
     }
 
@@ -462,6 +612,12 @@ class ProductController extends Controller
     {
         $filters = $request->only(['search', 'category_id', 'room_id', 'status']);
 
+        ActivityLog::record(
+            'export',
+            'Mengekspor laporan inventaris barang ke format Excel (.xlsx)',
+            Product::class
+        );
+
         return Excel::download(new BarangExport($filters), 'laporan-inventaris-barang.xlsx');
     }
 
@@ -491,6 +647,12 @@ class ProductController extends Controller
             'room' => $roomId ? Room::find($roomId)?->name : 'Semua Lokasi Ruangan',
             'status' => $status,
         ];
+
+        ActivityLog::record(
+            'export',
+            'Mencetak / mengekspor laporan inventaris barang ke format PDF ('.$products->count().' item)',
+            Product::class
+        );
 
         return view('products.pdf', compact('products', 'summary', 'filterMeta'));
     }
@@ -528,12 +690,23 @@ class ProductController extends Controller
     {
         $product->loadMissing(['category', 'room']);
 
+        ActivityLog::record(
+            'print',
+            "Mencetak label stiker barcode untuk {$product->name} ({$product->barcode})",
+            $product,
+            $product->id
+        );
+
         return view('products.barcode-print', compact('product'));
     }
 
     // BARCODE FEATURE: halaman scan barcode
-    public function scanBarcode()
+    public function scanBarcode(Request $request)
     {
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Products/Scan');
+        }
+
         return view('products.scan-barcode');
     }
 
@@ -556,6 +729,13 @@ class ProductController extends Controller
                 'message' => 'Barang dengan barcode tersebut tidak ditemukan.',
             ], 404);
         }
+
+        ActivityLog::record(
+            'scan',
+            "Memindai barcode aset {$product->name} ({$barcode})",
+            $product,
+            $product->id
+        );
 
         return response()->json([
             'found' => true,

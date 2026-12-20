@@ -177,13 +177,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // =========================================================================
-    // 2. ANIMATED DARK / LIGHT / SYSTEM THEME ENGINE
+    // 2. ANIMATED DARK / LIGHT / SYSTEM THEME ENGINE (ZERO-BLINK VIEW TRANSITION)
     // =========================================================================
     const systemDarkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
     function getThemePreference() {
         try {
-            const saved = localStorage.getItem('theme');
+            const saved = localStorage.getItem('theme') || localStorage.getItem('color-theme');
             if (saved === 'dark' || saved === 'light' || saved === 'system') {
                 return saved;
             }
@@ -241,24 +241,32 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const performUpdate = () => {
             htmlEl.classList.toggle('dark', isDark);
+            htmlEl.setAttribute('data-theme', isDark ? 'dark' : 'light');
+            htmlEl.dataset.themeMode = pref;
             try {
                 localStorage.setItem('theme', pref);
+                localStorage.setItem('color-theme', pref);
             } catch (e) {}
             syncThemeUI(pref, isDark);
         };
 
         if (options.animate) {
-            htmlEl.classList.add('theme-transitioning');
             if (typeof document.startViewTransition === 'function') {
                 try {
-                    document.startViewTransition(() => performUpdate());
+                    htmlEl.setAttribute('data-theme-switching', '1');
+                    const vt = document.startViewTransition(() => performUpdate());
+                    vt.finished.finally(() => {
+                        htmlEl.removeAttribute('data-theme-switching');
+                    });
                 } catch (e) {
+                    htmlEl.removeAttribute('data-theme-switching');
                     performUpdate();
                 }
             } else {
+                htmlEl.classList.add('theme-transitioning');
                 performUpdate();
+                setTimeout(() => htmlEl.classList.remove('theme-transitioning'), 260);
             }
-            setTimeout(() => htmlEl.classList.remove('theme-transitioning'), 360);
         } else {
             performUpdate();
         }
@@ -276,7 +284,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.applyTheme = applyTheme;
     window.getThemePreference = getThemePreference;
 
-    // Initial theme sync
+    // Initial theme sync without animation
     applyTheme(getThemePreference(), { animate: false, notify: false });
 
     // Listen to OS theme changes when preference is 'system'
@@ -495,6 +503,11 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        if (wrapper._ssCloseTimer) {
+            clearTimeout(wrapper._ssCloseTimer);
+            wrapper._ssCloseTimer = null;
+        }
+
         if (immediate) {
             dropdown.classList.remove('is-closing');
             dropdown.classList.add('hidden');
@@ -503,13 +516,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         dropdown.classList.add('is-closing');
-        setTimeout(() => {
+        wrapper._ssCloseTimer = setTimeout(() => {
+            wrapper._ssCloseTimer = null;
             if (!wrapper.classList.contains('is-open')) {
                 dropdown.classList.add('hidden');
                 dropdown.classList.remove('is-closing');
                 syncAncestorDropdownState();
             }
-        }, 145);
+        }, 165);
     }
 
     function initSearchableSelects(root = document) {
@@ -524,12 +538,21 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             select.dataset.ssEnhanced = '1';
 
+            const isFullWidth = select.classList.contains('w-full') || select.classList.contains('block');
+            const isFlex1 = select.classList.contains('flex-1');
+            const isCompact = select.classList.contains('text-xs') || select.classList.contains('py-1.5') || select.classList.contains('py-2') || select.classList.contains('h-9');
+
             // Hide original select visually while keeping it accessible for forms & tests
             select.classList.add('sr-only');
             select.tabIndex = -1;
 
             const wrapper = document.createElement('div');
-            wrapper.className = 'ss-wrapper';
+            wrapper.className = [
+                'ss-wrapper',
+                isFullWidth ? 'ss-full w-full' : '',
+                isFlex1 ? 'flex-1' : '',
+                isCompact ? 'ss-compact' : '',
+            ].filter(Boolean).join(' ');
             select.parentNode.insertBefore(wrapper, select);
             wrapper.appendChild(select);
 
@@ -744,12 +767,20 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             input.dataset.cdpEnhanced = '1';
 
+            const isFullWidth = input.classList.contains('w-full') || input.classList.contains('block');
+            const isFlex1 = input.classList.contains('flex-1');
+            const isCompact = input.classList.contains('text-xs') || input.classList.contains('py-1.5') || input.classList.contains('py-2') || input.classList.contains('h-9');
             const placeholder = input.getAttribute('placeholder') || 'Pilih tanggal...';
             input.classList.add('sr-only');
             input.tabIndex = -1;
 
             const wrapper = document.createElement('div');
-            wrapper.className = 'cdp-wrapper';
+            wrapper.className = [
+                'cdp-wrapper',
+                isFullWidth ? 'cdp-full w-full' : '',
+                isFlex1 ? 'flex-1' : '',
+                isCompact ? 'cdp-compact' : '',
+            ].filter(Boolean).join(' ');
             input.parentNode.insertBefore(wrapper, input);
             wrapper.appendChild(input);
 
@@ -980,6 +1011,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 wrapper.classList.remove('is-open');
                 trigger.setAttribute('aria-expanded', 'false');
 
+                if (wrapper._cdpCloseTimer) {
+                    clearTimeout(wrapper._cdpCloseTimer);
+                    wrapper._cdpCloseTimer = null;
+                }
+
                 if (immediate) {
                     popover.classList.remove('is-closing');
                     popover.classList.add('hidden');
@@ -988,13 +1024,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
 
                 popover.classList.add('is-closing');
-                setTimeout(() => {
+                wrapper._cdpCloseTimer = setTimeout(() => {
+                    wrapper._cdpCloseTimer = null;
                     if (!wrapper.classList.contains('is-open')) {
                         popover.classList.add('hidden');
                         popover.classList.remove('is-closing');
                         syncAncestorDropdownState();
                     }
-                }, 145);
+                }, 165);
             }
 
             wrapper._cdpClose = closePopover;
@@ -1021,94 +1058,203 @@ document.addEventListener('DOMContentLoaded', () => {
     // 6. NAVBAR DROPDOWNS, COLLAPSIBLES, MOBILE SHEETS & FRAMER MOTION PHYSICS
     // =========================================================================
     const isReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    const EASE_SHADCN_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)';
+    const EASE_SHADCN_IN_OUT = 'cubic-bezier(0.4, 0, 0.2, 1)';
+    const EASE_VAUL_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
+
+    function cancelElementAnimations(el) {
+        if (!el || typeof el.getAnimations !== 'function') return;
+        try {
+            el.getAnimations().forEach((anim) => anim.cancel());
+        } catch (e) {}
+    }
 
     function animateSpringElement(el, keyframes, options = {}) {
         if (!el || isReducedMotion || typeof el.animate !== 'function') return null;
+        if (options.cancelPrevious !== false) {
+            cancelElementAnimations(el);
+        }
+        const delay = options.delay || 0;
+        const fill = options.fill || (delay > 0 ? 'backwards' : 'none');
         try {
             return el.animate(keyframes, {
-                duration: options.duration || 420,
-                delay: options.delay || 0,
-                easing: options.easing || 'cubic-bezier(0.22, 1, 0.36, 1)',
-                fill: options.fill || 'none',
+                duration: options.duration || 260,
+                delay,
+                easing: options.easing || EASE_SHADCN_OUT,
+                fill,
             });
         } catch (e) {
             return null;
         }
     }
 
-    // Smooth Collapsible Panel Animator (Open & Close)
+    // Smooth Collapsible Panel Animator (Shadcn Accordion/Collapsible Height + Opacity)
     function animateCollapsiblePanel(panelEl, willShow) {
         if (!panelEl) return;
+        cancelElementAnimations(panelEl);
+
         if (isReducedMotion || typeof panelEl.animate !== 'function') {
             panelEl.classList.toggle('hidden', !willShow);
+            panelEl.style.overflow = '';
             return;
         }
 
+        const isFloatingMenu =
+            window.getComputedStyle(panelEl).position === 'absolute' ||
+            window.getComputedStyle(panelEl).position === 'fixed';
+
         if (willShow) {
             panelEl.classList.remove('hidden');
-            animateSpringElement(panelEl, [
-                { opacity: 0, transform: 'translate3d(0, -8px, 0) scaleY(0.96)' },
-                { opacity: 1, transform: 'translate3d(0, 0, 0) scaleY(1)' },
-            ], { duration: 240, fill: 'none' });
-        } else {
+            if (isFloatingMenu) {
+                animateSpringElement(panelEl, [
+                    { opacity: 0, transform: 'translate3d(0, -6px, 0) scale(0.96)' },
+                    { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+                ], { duration: 210, easing: EASE_SHADCN_OUT, fill: 'none' });
+                return;
+            }
+
+            const targetHeight = panelEl.scrollHeight;
+            panelEl.style.overflow = 'hidden';
             const anim = animateSpringElement(panelEl, [
-                { opacity: 1, transform: 'translate3d(0, 0, 0) scaleY(1)' },
-                { opacity: 0, transform: 'translate3d(0, -6px, 0) scaleY(0.96)' },
-            ], { duration: 180, fill: 'none' });
+                { opacity: 0, height: '0px', transform: 'translate3d(0, -4px, 0)' },
+                { opacity: 1, height: `${Math.max(targetHeight, 1)}px`, transform: 'translate3d(0, 0, 0)' },
+            ], { duration: 250, easing: EASE_SHADCN_OUT, fill: 'none' });
 
             if (anim) {
-                anim.onfinish = () => panelEl.classList.add('hidden');
+                anim.onfinish = () => {
+                    panelEl.style.overflow = '';
+                };
+            } else {
+                panelEl.style.overflow = '';
+            }
+        } else {
+            if (isFloatingMenu) {
+                const anim = animateSpringElement(panelEl, [
+                    { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
+                    { opacity: 0, transform: 'translate3d(0, -4px, 0) scale(0.97)' },
+                ], { duration: 165, easing: EASE_SHADCN_IN_OUT, fill: 'forwards' });
+
+                if (anim) {
+                    anim.onfinish = () => {
+                        panelEl.classList.add('hidden');
+                        anim.cancel();
+                    };
+                } else {
+                    panelEl.classList.add('hidden');
+                }
+                return;
+            }
+
+            const currentHeight = panelEl.offsetHeight || panelEl.scrollHeight;
+            panelEl.style.overflow = 'hidden';
+            const anim = animateSpringElement(panelEl, [
+                { opacity: 1, height: `${currentHeight}px`, transform: 'translate3d(0, 0, 0)' },
+                { opacity: 0, height: '0px', transform: 'translate3d(0, -4px, 0)' },
+            ], { duration: 200, easing: EASE_SHADCN_IN_OUT, fill: 'forwards' });
+
+            if (anim) {
+                anim.onfinish = () => {
+                    panelEl.classList.add('hidden');
+                    panelEl.style.overflow = '';
+                    anim.cancel();
+                };
             } else {
                 panelEl.classList.add('hidden');
+                panelEl.style.overflow = '';
             }
         }
     }
 
     window.animateCollapsiblePanel = animateCollapsiblePanel;
 
+    function positionNotificationBellPopover() {
+        if (!notifDropdown || !notifBellBtn) return;
+        const isMobile = window.innerWidth < 640;
+        const bellRect = notifBellBtn.getBoundingClientRect();
+        const arrowEl = document.getElementById('notificationBellPointerArrow');
+
+        if (isMobile) {
+            const topPx = Math.max(54, Math.round((bellRect.bottom || 52) + 8));
+            notifDropdown.style.position = 'fixed';
+            notifDropdown.style.top = `${topPx}px`;
+            notifDropdown.style.right = '12px';
+            notifDropdown.style.left = '12px';
+            notifDropdown.style.bottom = 'auto';
+            notifDropdown.style.transformOrigin = 'top right';
+
+            if (arrowEl && bellRect.width > 0) {
+                const rightOffset = Math.max(16, Math.round(window.innerWidth - (bellRect.left + bellRect.width / 2) - 12 - 7));
+                arrowEl.style.right = `${rightOffset}px`;
+            }
+        } else {
+            notifDropdown.style.position = '';
+            notifDropdown.style.top = '';
+            notifDropdown.style.right = '';
+            notifDropdown.style.left = '';
+            notifDropdown.style.bottom = '';
+            notifDropdown.style.transformOrigin = 'top right';
+            if (arrowEl) {
+                arrowEl.style.right = '';
+            }
+        }
+    }
+
     function animatePopoverOrSheetOpen(panelEl, backdropEl = null) {
         if (!panelEl) return;
+        cancelElementAnimations(panelEl);
+        panelEl.style.transform = '';
         panelEl.classList.remove('hidden');
         const isMobile = window.innerWidth < 640;
+        const isNotifPopover = panelEl.id === 'notificationDropdownPanel';
+
+        if (isNotifPopover) {
+            positionNotificationBellPopover();
+        }
 
         if (backdropEl && isMobile) {
-            backdropEl.classList.remove('hidden');
+            cancelElementAnimations(backdropEl);
+            backdropEl.classList.remove('hidden', 'opacity-0');
+            backdropEl.style.opacity = '1';
             animateSpringElement(backdropEl, [
                 { opacity: 0 },
                 { opacity: 1 },
-            ], { duration: 220, fill: 'none' });
+            ], { duration: 220, easing: EASE_SHADCN_OUT, fill: 'none' });
         }
 
         if (isReducedMotion || typeof panelEl.animate !== 'function') return;
 
-        if (isMobile) {
+        if (isMobile && !isNotifPopover) {
             animateSpringElement(panelEl, [
-                { opacity: 0, transform: 'translate3d(0, 44px, 0) scale(0.96)' },
-                { opacity: 1, transform: 'translate3d(0, -2px, 0) scale(1.004)', offset: 0.74 },
+                { opacity: 0, transform: 'translate3d(0, 40px, 0) scale(0.97)' },
                 { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-            ], { duration: 320, fill: 'none' });
+            ], { duration: 310, easing: EASE_VAUL_DRAWER, fill: 'none' });
         } else {
             animateSpringElement(panelEl, [
                 { opacity: 0, transform: 'translate3d(0, -8px, 0) scale(0.96)' },
-                { opacity: 1, transform: 'translate3d(0, 1.5px, 0) scale(1.004)', offset: 0.72 },
                 { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-            ], { duration: 240, fill: 'none' });
+            ], { duration: 215, easing: EASE_SHADCN_OUT, fill: 'none' });
         }
     }
 
     function animatePopoverOrSheetClose(panelEl, backdropEl = null) {
         if (!panelEl || panelEl.classList.contains('hidden')) return;
         const isMobile = window.innerWidth < 640;
+        const isNotifPopover = panelEl.id === 'notificationDropdownPanel';
 
         if (backdropEl && !backdropEl.classList.contains('hidden')) {
             const bAnim = animateSpringElement(backdropEl, [
                 { opacity: 1 },
                 { opacity: 0 },
-            ], { duration: 180, fill: 'none' });
+            ], { duration: 185, easing: EASE_SHADCN_IN_OUT, fill: 'forwards' });
             if (bAnim) {
-                bAnim.onfinish = () => backdropEl.classList.add('hidden');
+                bAnim.onfinish = () => {
+                    backdropEl.classList.add('hidden');
+                    backdropEl.style.opacity = '';
+                    bAnim.cancel();
+                };
             } else {
                 backdropEl.classList.add('hidden');
+                backdropEl.style.opacity = '';
             }
         }
 
@@ -1117,34 +1263,70 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        const keyframes = isMobile
+        const keyframes = (isMobile && !isNotifPopover)
             ? [
-                { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-                { opacity: 0, transform: 'translate3d(0, 36px, 0) scale(0.96)' },
+                { opacity: 1, transform: panelEl.style.transform || 'translate3d(0, 0, 0) scale(1)' },
+                { opacity: 0, transform: 'translate3d(0, 32px, 0) scale(0.97)' },
             ]
             : [
                 { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
                 { opacity: 0, transform: 'translate3d(0, -6px, 0) scale(0.96)' },
             ];
 
-        const anim = animateSpringElement(panelEl, keyframes, { duration: 190, fill: 'none' });
+        const anim = animateSpringElement(panelEl, keyframes, {
+            duration: (isMobile && !isNotifPopover) ? 220 : 165,
+            easing: (isMobile && !isNotifPopover) ? EASE_VAUL_DRAWER : EASE_SHADCN_IN_OUT,
+            fill: 'forwards',
+        });
         if (anim) {
             anim.onfinish = () => {
                 panelEl.classList.add('hidden');
                 panelEl.style.transform = '';
+                anim.cancel();
             };
         } else {
             panelEl.classList.add('hidden');
         }
     }
 
-    // Profile & Notification Bell Dropdowns / Mobile Sheets
+    // Profile & Notification Bell Dropdowns / Top-Anchored Mobile Notification Popover
     const userMenuBtn = document.getElementById('userMenuButton');
     const userMenuDropdown = document.getElementById('userMenuDropdown');
+    const notifDropdownRoot = document.getElementById('notificationDropdownRoot');
     const notifBellBtn = document.getElementById('notificationBellBtn');
     const notifDropdown = document.getElementById('notificationDropdownPanel');
     const notifBackdrop = document.getElementById('notificationSheetBackdrop');
     const closeNotifSheetBtn = document.getElementById('closeNotificationSheetBtn');
+
+    // Escape <header>'s backdrop-filter containing block on mobile (< 640px) while anchoring right below #notificationBellBtn
+    function syncNotificationPanelMount() {
+        if (!notifDropdown || !notifDropdownRoot) return;
+        const isMobile = window.innerWidth < 640;
+        if (isMobile) {
+            if (notifBackdrop && notifBackdrop.parentElement !== document.body) {
+                document.body.appendChild(notifBackdrop);
+            }
+            if (notifDropdown.parentElement !== document.body) {
+                document.body.appendChild(notifDropdown);
+            }
+            positionNotificationBellPopover();
+        } else {
+            if (notifBackdrop && notifBackdrop.parentElement !== notifDropdownRoot) {
+                notifBackdrop.classList.add('hidden');
+                notifDropdownRoot.appendChild(notifBackdrop);
+            }
+            if (notifDropdown.parentElement !== notifDropdownRoot) {
+                notifDropdownRoot.appendChild(notifDropdown);
+            }
+            positionNotificationBellPopover();
+        }
+    }
+
+    window.addEventListener('resize', () => {
+        if (notifDropdown && !notifDropdown.classList.contains('hidden')) {
+            syncNotificationPanelMount();
+        }
+    });
 
     function closeNotificationCenter() {
         notifBellBtn?.setAttribute('aria-expanded', 'false');
@@ -1156,6 +1338,7 @@ document.addEventListener('DOMContentLoaded', () => {
             userMenuBtn?.setAttribute('aria-expanded', 'false');
             animatePopoverOrSheetClose(userMenuDropdown);
         }
+        syncNotificationPanelMount();
         notifBellBtn?.setAttribute('aria-expanded', 'true');
         animatePopoverOrSheetOpen(notifDropdown, notifBackdrop);
     }
@@ -1237,17 +1420,27 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Global Modal & Mobile Bottom Sheet Open/Close System with Spring Enter & Exit Physics
+    // Global Modal & Mobile Bottom Sheet Open/Close System with Shadcn + Vaul Physics
     function openModalById(modalId) {
         const modal = document.getElementById(modalId);
         if (!modal) return;
+        if (modal.parentElement !== document.body && !modal.closest('form')) {
+            document.body.appendChild(modal);
+        }
+        cancelElementAnimations(modal);
         delete modal.dataset.isClosing;
         modal.classList.remove('hidden');
         modal.classList.add('flex');
-        document.body.classList.add('overflow-hidden');
+        document.body.classList.add('overflow-hidden', 'has-open-modal');
+
+        animateSpringElement(modal, [
+            { opacity: 0 },
+            { opacity: 1 },
+        ], { duration: 220, easing: EASE_SHADCN_OUT, fill: 'none' });
 
         const dialog = modal.querySelector('.sheet-dialog') || modal.firstElementChild;
         if (dialog) {
+            cancelElementAnimations(dialog);
             dialog.style.transform = '';
         }
 
@@ -1255,27 +1448,28 @@ document.addEventListener('DOMContentLoaded', () => {
             const isMobileSheet = window.innerWidth < 768 && modal.classList.contains('responsive-bottom-sheet');
             if (isMobileSheet) {
                 animateSpringElement(dialog, [
-                    { opacity: 0.7, transform: 'translate3d(0, 100%, 0)' },
-                    { opacity: 1, transform: 'translate3d(0, -3px, 0)', offset: 0.78 },
+                    { opacity: 0.85, transform: 'translate3d(0, 100%, 0)' },
                     { opacity: 1, transform: 'translate3d(0, 0, 0)' },
-                ], { duration: 340, fill: 'none' });
+                ], { duration: 330, easing: EASE_VAUL_DRAWER, fill: 'none' });
             } else {
                 animateSpringElement(dialog, [
-                    { opacity: 0, transform: 'translate3d(0, 16px, 0) scale(0.95)' },
-                    { opacity: 1, transform: 'translate3d(0, -2px, 0) scale(1.006)', offset: 0.72 },
+                    { opacity: 0, transform: 'translate3d(0, 12px, 0) scale(0.96)' },
                     { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-                ], { duration: 300, fill: 'none' });
+                ], { duration: 260, easing: EASE_SHADCN_OUT, fill: 'none' });
             }
 
-            // Stagger inner tiles if opening #mobileAppMenuSheet
             if (modalId === 'mobileAppMenuSheet') {
                 const tiles = dialog.querySelectorAll('.grid a, .grid button');
                 tiles.forEach((tile, idx) => {
                     animateSpringElement(tile, [
-                        { opacity: 0, transform: 'translate3d(0, 12px, 0) scale(0.92)' },
-                        { opacity: 1, transform: 'translate3d(0, -1.5px, 0) scale(1.015)', offset: 0.74 },
+                        { opacity: 0, transform: 'translate3d(0, 8px, 0) scale(0.95)' },
                         { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-                    ], { duration: 310, delay: Math.min(idx * 20, 160), fill: 'none' });
+                    ], {
+                        duration: 260,
+                        delay: Math.min(idx * 16, 120),
+                        easing: EASE_SHADCN_OUT,
+                        fill: 'backwards',
+                    });
                 });
             }
         }
@@ -1284,14 +1478,20 @@ document.addEventListener('DOMContentLoaded', () => {
     function closeModalEl(modal, immediate = false) {
         if (!modal || modal.classList.contains('hidden')) return;
 
-        const finishClose = () => {
+        const finishClose = (modalAnim = null, dialogAnim = null) => {
             delete modal.dataset.isClosing;
             modal.classList.add('hidden');
             modal.classList.remove('flex');
             const dialog = modal.querySelector('.sheet-dialog') || modal.firstElementChild;
             if (dialog) dialog.style.transform = '';
+            if (modalAnim) {
+                try { modalAnim.cancel(); } catch (e) {}
+            }
+            if (dialogAnim) {
+                try { dialogAnim.cancel(); } catch (e) {}
+            }
             if (!document.querySelector('.modal-container.flex')) {
-                document.body.classList.remove('overflow-hidden');
+                document.body.classList.remove('overflow-hidden', 'has-open-modal');
             }
         };
 
@@ -1306,75 +1506,124 @@ document.addEventListener('DOMContentLoaded', () => {
         const dialog = modal.querySelector('.sheet-dialog') || modal.firstElementChild;
         const isMobileSheet = window.innerWidth < 768 && modal.classList.contains('responsive-bottom-sheet');
 
-        animateSpringElement(modal, [
+        const modalAnim = animateSpringElement(modal, [
             { opacity: 1 },
             { opacity: 0 },
-        ], { duration: 200, fill: 'none' });
+        ], { duration: isMobileSheet ? 225 : 190, easing: EASE_SHADCN_IN_OUT, fill: 'forwards' });
 
         if (dialog && typeof dialog.animate === 'function') {
             const keyframes = isMobileSheet
                 ? [
                     { opacity: 1, transform: dialog.style.transform || 'translate3d(0, 0, 0)' },
-                    { opacity: 0.4, transform: 'translate3d(0, 100%, 0)' },
+                    { opacity: 0.7, transform: 'translate3d(0, 100%, 0)' },
                 ]
                 : [
                     { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-                    { opacity: 0, transform: 'translate3d(0, 12px, 0) scale(0.95)' },
+                    { opacity: 0, transform: 'translate3d(0, 8px, 0) scale(0.96)' },
                 ];
-            const anim = animateSpringElement(dialog, keyframes, { duration: 210, fill: 'none' });
-            if (anim) {
-                anim.onfinish = finishClose;
+            const dialogAnim = animateSpringElement(dialog, keyframes, {
+                duration: isMobileSheet ? 235 : 190,
+                easing: isMobileSheet ? EASE_VAUL_DRAWER : EASE_SHADCN_IN_OUT,
+                fill: 'forwards',
+            });
+            if (dialogAnim) {
+                dialogAnim.onfinish = () => finishClose(modalAnim, dialogAnim);
                 return;
             }
         }
 
-        setTimeout(finishClose, 190);
+        setTimeout(() => finishClose(modalAnim, null), 195);
     }
 
     window.openModalById = openModalById;
     window.closeModalEl = closeModalEl;
 
-    // Touch / Pointer Drag-to-Dismiss on .sheet-grab-handle (Native Mobile Bottom Sheet Feel)
+    // Interactive Up & Down Drag for Mobile Bottom Sheets (.sheet-grab-handle & #mobileBottomMenuBtn)
     function initBottomSheetDragHandles() {
-        document.querySelectorAll('.sheet-grab-handle').forEach((handle) => {
+        document.querySelectorAll('.sheet-grab-handle, [data-sheet-drag-handle="true"]').forEach((handle) => {
             if (handle.dataset.dragBound === '1') return;
             handle.dataset.dragBound = '1';
 
             let startY = 0;
-            let currentY = 0;
+            let currentDy = 0;
             let dragging = false;
 
             const sheetTarget = handle.closest('.sheet-dialog') || handle.closest('#notificationDropdownPanel');
             if (!sheetTarget) return;
+            const parentModal = sheetTarget.closest('.modal-container');
 
             const onStart = (clientY) => {
                 startY = clientY;
-                currentY = 0;
+                currentDy = 0;
                 dragging = true;
+                cancelElementAnimations(sheetTarget);
                 sheetTarget.style.transition = 'none';
             };
 
             const onMove = (clientY) => {
                 if (!dragging) return;
-                const dy = Math.max(0, clientY - startY);
-                currentY = dy;
-                sheetTarget.style.transform = `translate3d(0, ${dy}px, 0)`;
+                const rawDy = clientY - startY;
+                // When dragging upward (negative rawDy), expand maxHeight/paddingBottom while keeping
+                // translate3d(0, 0, 0) anchored flush to the bottom edge so the sheet never floats or cuts off!
+                if (rawDy < 0) {
+                    currentDy = Math.max(-140, rawDy * 0.65);
+                    const extraHeightPx = Math.min(120, Math.round(Math.abs(rawDy) * 0.55));
+                    sheetTarget.style.transform = 'translate3d(0, 0, 0)';
+                    sheetTarget.style.maxHeight = `calc(88dvh + ${extraHeightPx}px)`;
+                } else {
+                    currentDy = rawDy;
+                    sheetTarget.style.transform = `translate3d(0, ${Math.round(currentDy)}px, 0)`;
+                }
             };
 
             const onEnd = () => {
                 if (!dragging) return;
                 dragging = false;
-                sheetTarget.style.transition = '';
 
-                if (currentY > 68) {
-                    const parentModal = sheetTarget.closest('.modal-container');
+                const snapState = parentModal?.getAttribute('data-snap-state') || 'compact';
+
+                if (currentDy < -42 && parentModal) {
+                    // Dragged upward -> expand sheet to full height snap point flush with bottom
+                    parentModal.setAttribute('data-snap-state', 'expanded');
+                    sheetTarget.style.maxHeight = '92dvh';
+                    sheetTarget.style.transition = `transform 280ms ${EASE_VAUL_DRAWER}, max-height 280ms ${EASE_VAUL_DRAWER}`;
+                    sheetTarget.style.transform = 'translate3d(0, 0, 0)';
+                    setTimeout(() => {
+                        sheetTarget.style.transition = '';
+                        sheetTarget.style.transform = '';
+                    }, 285);
+                    return;
+                }
+
+                if (currentDy > 42 && currentDy <= 115 && snapState === 'expanded' && parentModal) {
+                    // Dragged downward slightly from expanded -> snap back to compact
+                    parentModal.setAttribute('data-snap-state', 'compact');
+                    sheetTarget.style.maxHeight = '';
+                    sheetTarget.style.transition = `transform 280ms ${EASE_VAUL_DRAWER}, max-height 280ms ${EASE_VAUL_DRAWER}`;
+                    sheetTarget.style.transform = 'translate3d(0, 0, 0)';
+                    setTimeout(() => {
+                        sheetTarget.style.transition = '';
+                        sheetTarget.style.transform = '';
+                    }, 285);
+                    return;
+                }
+
+                if (currentDy > 68) {
+                    sheetTarget.style.transition = '';
                     if (parentModal) {
+                        parentModal.setAttribute('data-snap-state', 'compact');
+                        sheetTarget.style.maxHeight = '';
                         closeModalEl(parentModal);
                     } else if (sheetTarget.id === 'notificationDropdownPanel') {
                         closeNotificationCenter();
                     }
                 } else {
-                    sheetTarget.style.transform = '';
+                    sheetTarget.style.transition = `transform 260ms ${EASE_SHADCN_OUT}`;
+                    sheetTarget.style.transform = 'translate3d(0, 0, 0)';
+                    setTimeout(() => {
+                        sheetTarget.style.transition = '';
+                        sheetTarget.style.transform = '';
+                    }, 265);
                 }
             };
 
@@ -1388,10 +1637,102 @@ document.addEventListener('DOMContentLoaded', () => {
 
             handle.addEventListener('touchend', onEnd);
             handle.addEventListener('touchcancel', onEnd);
+            handle.addEventListener('pointerdown', (e) => {
+                if (e.pointerType === 'mouse' && e.button === 0) {
+                    onStart(e.clientY);
+                    const moveListener = (ev) => onMove(ev.clientY);
+                    const upListener = () => {
+                        onEnd();
+                        window.removeEventListener('pointermove', moveListener);
+                        window.removeEventListener('pointerup', upListener);
+                    };
+                    window.addEventListener('pointermove', moveListener);
+                    window.addEventListener('pointerup', upListener);
+                }
+            });
         });
+
+        // Allow dragging #mobileBottomMenuBtn upward to pull #mobileAppMenuSheet open interactively
+        const openerBtn = document.getElementById('mobileBottomMenuBtn');
+        const menuSheetModal = document.getElementById('mobileAppMenuSheet');
+        const menuSheetDialog = document.getElementById('mobileAppMenuDialog');
+        if (openerBtn && menuSheetModal && menuSheetDialog && openerBtn.dataset.openerDragBound !== '1') {
+            openerBtn.dataset.openerDragBound = '1';
+            let startY = 0;
+            let pulledUpPx = 0;
+            let isPullingMenu = false;
+
+            openerBtn.addEventListener('touchstart', (e) => {
+                if (e.touches.length !== 1) return;
+                startY = e.touches[0].clientY;
+                pulledUpPx = 0;
+                isPullingMenu = false;
+            }, { passive: true });
+
+            openerBtn.addEventListener('touchmove', (e) => {
+                if (e.touches.length !== 1) return;
+                const dy = e.touches[0].clientY - startY;
+                if (dy < -10) {
+                    if (!isPullingMenu) {
+                        isPullingMenu = true;
+                        menuSheetModal.classList.remove('hidden');
+                        menuSheetModal.classList.add('flex');
+                        menuSheetDialog.style.transition = 'none';
+                    }
+                    pulledUpPx = Math.min(360, Math.abs(dy));
+                    const remainPercent = Math.max(0, 100 - (pulledUpPx / 3.2));
+                    menuSheetDialog.style.transform = `translate3d(0, ${remainPercent}%, 0)`;
+                }
+            }, { passive: true });
+
+            openerBtn.addEventListener('touchend', () => {
+                if (!isPullingMenu) return;
+                isPullingMenu = false;
+                menuSheetDialog.style.transition = '';
+                if (pulledUpPx >= 36) {
+                    openModalById('mobileAppMenuSheet');
+                } else {
+                    closeModalEl(menuSheetModal, true);
+                }
+            });
+        }
     }
 
     initBottomSheetDragHandles();
+
+    // Desktop Collapsible Compact Icon-Only Sidebar Toggle (#desktopSidebarCollapseBtn)
+    function initDesktopSidebarCollapse() {
+        const sidebarEl = document.getElementById('sidebarOffcanvas');
+        const collapseBtn = document.getElementById('desktopSidebarCollapseBtn');
+        if (!sidebarEl || !collapseBtn) return;
+
+        const applyCollapsedState = (collapsed) => {
+            if (collapsed) {
+                htmlEl.setAttribute('data-sidebar-collapsed', 'true');
+                sidebarEl.classList.add('is-collapsed');
+            } else {
+                htmlEl.removeAttribute('data-sidebar-collapsed');
+                sidebarEl.classList.remove('is-collapsed');
+            }
+            try {
+                localStorage.setItem('sidebar_collapsed', collapsed ? '1' : '0');
+            } catch (e) {}
+        };
+
+        try {
+            if (localStorage.getItem('sidebar_collapsed') === '1') {
+                applyCollapsedState(true);
+            }
+        } catch (e) {}
+
+        collapseBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const isCurrentlyCollapsed = htmlEl.getAttribute('data-sidebar-collapsed') === 'true' || sidebarEl.classList.contains('is-collapsed');
+            applyCollapsedState(!isCurrentlyCollapsed);
+        });
+    }
+
+    initDesktopSidebarCollapse();
 
     document.addEventListener('click', (event) => {
         const openTrigger = event.target.closest('[data-modal-target]');
@@ -1430,22 +1771,25 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // =========================================================================
-    // 6B. SNAPPY ENTRANCE & INSTANT PAGE PREFETCH / PROGRESS BAR ENGINE
+    // 6B. DYNAMIC AJAX FRAGMENT ENTRANCE & INSTANT PAGE PREFETCH ENGINE
     // =========================================================================
     function runFramerMotionEntrance(root = document) {
         if (isReducedMotion) return;
+        // Full-document navigation is already smoothly animated via CSS @view-transition
+        // on #appMainContent. Re-animating the entire document on DOMContentLoaded caused
+        // painted cards to snap backwards and blink. Only run on dynamic AJAX fragments.
+        if (root === document) return;
 
-        // Lightweight, ultra-responsive entrance (opacity 0.94 -> 1, 175ms max)
-        // Use fill: 'none' so finished animations never create a CSS stacking context.
         const framerCards = Array.from(root.querySelectorAll('[data-framer-card]')).slice(0, 12);
         framerCards.forEach((card, idx) => {
             animateSpringElement(card, [
-                { opacity: 0.94, transform: 'translate3d(0, 5px, 0)' },
+                { opacity: 0, transform: 'translate3d(0, 6px, 0)' },
                 { opacity: 1, transform: 'translate3d(0, 0, 0)' },
             ], {
-                duration: 175,
+                duration: 210,
                 delay: Math.min(idx * 14, 70),
-                fill: 'none',
+                easing: EASE_SHADCN_OUT,
+                fill: 'backwards',
             });
         });
 
@@ -1454,19 +1798,19 @@ document.addEventListener('DOMContentLoaded', () => {
             const children = Array.from(container.children).filter((el) => el.offsetParent !== null || el.tagName === 'DIV' || el.tagName === 'A');
             children.slice(0, 16).forEach((child, idx) => {
                 animateSpringElement(child, [
-                    { opacity: 0.94, transform: 'translate3d(0, 4px, 0)' },
+                    { opacity: 0, transform: 'translate3d(0, 5px, 0)' },
                     { opacity: 1, transform: 'translate3d(0, 0, 0)' },
                 ], {
-                    duration: 165,
-                    delay: Math.min(idx * 10, 60),
-                    fill: 'none',
+                    duration: 200,
+                    delay: Math.min(idx * 12, 60),
+                    easing: EASE_SHADCN_OUT,
+                    fill: 'backwards',
                 });
             });
         });
     }
 
     window.runFramerMotionEntrance = runFramerMotionEntrance;
-    runFramerMotionEntrance(document);
 
     // Instant Same-Origin Link Prefetching & Top Progress Bar for Responsive Navigation
     function initFastPageNavigation() {
@@ -1526,9 +1870,17 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             progressBar.classList.remove('is-finishing');
             progressBar.classList.add('is-active');
+
+            // Smooth uniform exit transition across all pages and mobile menu navigation
+            const mobileMenuSheet = document.getElementById('mobileAppMenuSheet');
+            if (mobileMenuSheet && !mobileMenuSheet.classList.contains('hidden')) {
+                closeModalEl(mobileMenuSheet, false);
+            }
+            document.documentElement.classList.add('page-is-exiting');
         });
 
         window.addEventListener('pageshow', () => {
+            document.documentElement.classList.remove('page-is-exiting');
             progressBar.classList.remove('is-active');
             progressBar.classList.add('is-finishing');
             setTimeout(() => progressBar.classList.remove('is-finishing'), 200);
@@ -1558,9 +1910,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (item.dataset.swipeBound === '1') return;
             item.dataset.swipeBound = '1';
 
-            const contentEl = item.querySelector('.swipe-item-content');
-            const bgRead = item.querySelector('.swipe-bg-read');
-            const bgDelete = item.querySelector('.swipe-bg-delete');
+            const contentEl = item.querySelector('.swipe-item-content') || item.querySelector('.notif-swipe-card');
+            const bgRead = item.querySelector('.swipe-bg-read') || item.querySelector('.notif-swipe-bg-left');
+            const bgDelete = item.querySelector('.swipe-bg-delete') || item.querySelector('.notif-swipe-bg-right');
             if (!contentEl) return;
 
             let startX = 0;
@@ -1622,14 +1974,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (!swiping) return;
                 swiping = false;
 
-                const readUrl = item.getAttribute('data-read-url');
+                const readUrl = item.getAttribute('data-read-url') || item.getAttribute('data-mark-read-url');
                 const deleteUrl = item.getAttribute('data-delete-url');
 
                 if (dx > 68 && readUrl) {
                     resetPosition();
                     try {
                         const res = await fetch(readUrl, {
-                            method: 'POST',
+                            method: 'PATCH',
                             headers: {
                                 'X-CSRF-TOKEN': getCsrfToken(),
                                 'Accept': 'application/json',
@@ -1639,8 +1991,9 @@ document.addEventListener('DOMContentLoaded', () => {
                         if (res.ok) {
                             const data = await res.json();
                             item.setAttribute('data-unread', '0');
-                            item.querySelectorAll('.notif-new-badge').forEach((b) => b.remove());
-                            contentEl.classList.remove('bg-blue-50/40', 'dark:bg-blue-950/20', 'bg-blue-50/25', 'dark:bg-blue-950/15');
+                            item.setAttribute('data-is-unread', '0');
+                            item.querySelectorAll('.notif-new-badge, [data-notif-unread-pill], [data-notif-red-dot]').forEach((b) => b.remove());
+                            contentEl.classList.remove('bg-blue-50/40', 'dark:bg-blue-950/20', 'bg-blue-50/25', 'dark:bg-blue-950/15', 'bg-blue-50/35', 'dark:bg-blue-950/25');
                             if (typeof data.unread_count === 'number') {
                                 updateUnreadBadgeCount(data.unread_count);
                             }
@@ -2043,10 +2396,36 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
+        function dataUrlToFile(dataUrl, filename = 'avatar-cropped.jpg') {
+            try {
+                const parts = dataUrl.split(',');
+                if (parts.length < 2) return null;
+                const mimeMatch = parts[0].match(/:(.*?);/);
+                const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+                const bstr = atob(parts[1]);
+                let n = bstr.length;
+                const u8arr = new Uint8Array(n);
+                while (n--) {
+                    u8arr[n] = bstr.charCodeAt(n);
+                }
+                return new File([u8arr], filename, { type: mime, lastModified: Date.now() });
+            } catch (e) {
+                return null;
+            }
+        }
+
         function syncPreviewAndHiddenInput(showToastMsg = false) {
             const dataUrl = exportCroppedDataUrl();
             if (!dataUrl) return;
             if (croppedInput) croppedInput.value = dataUrl;
+            try {
+                const croppedFile = dataUrlToFile(dataUrl, 'avatar-cropped-1x1.jpg');
+                if (croppedFile && typeof DataTransfer !== 'undefined') {
+                    const dt = new DataTransfer();
+                    dt.items.add(croppedFile);
+                    fileInput.files = dt.files;
+                }
+            } catch (e) {}
             showAvatarThumbnails(dataUrl);
             if (showToastMsg) {
                 window.toast?.success('Potongan foto 1:1 diterapkan!', {
@@ -2515,14 +2894,142 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    // Semi-Realtime Polling & BroadcastChannel Sync
+    // Webhook-Driven Realtime Notification Listener & BroadcastChannel Sync
     const liveChannel = typeof BroadcastChannel !== 'undefined'
         ? new BroadcastChannel('diskominfo_inventory_live')
         : null;
 
     let currentLiveVersion = null;
+    let currentWebhookCursor = null;
     let knownNotificationIds = new Set();
     let isFirstPoll = true;
+
+    function escapeHtmlText(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function renderNavbarNotificationItems(items) {
+        const listEl = document.getElementById('navbarNotificationList');
+        if (!listEl || !Array.isArray(items)) return;
+
+        if (items.length === 0) {
+            listEl.innerHTML = `
+                <div class="px-4 py-8 text-center">
+                    <div class="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-2">
+                        <i class="bi bi-bell-slash text-base"></i>
+                    </div>
+                    <p class="text-xs font-semibold text-slate-600 dark:text-slate-300">Belum ada notifikasi</p>
+                </div>
+            `;
+            return;
+        }
+
+        const colorMap = {
+            approved: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-500/15 dark:text-emerald-400',
+            approval: 'text-amber-600 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400',
+            low_stock: 'text-amber-600 bg-amber-50 dark:bg-amber-500/15 dark:text-amber-400',
+            rejected: 'text-rose-600 bg-rose-50 dark:bg-rose-500/15 dark:text-rose-400',
+            out_of_stock: 'text-rose-600 bg-rose-50 dark:bg-rose-500/15 dark:text-rose-400',
+            info: 'text-blue-600 bg-blue-50 dark:bg-blue-500/15 dark:text-blue-400',
+        };
+
+        listEl.innerHTML = items.map((n) => {
+            const isUnread = n.is_unread !== false;
+            const lvlColor = colorMap[n.category] || colorMap.info;
+            const iconClass = escapeHtmlText(n.icon || 'bi-bell-fill');
+            const redDotHtml = isUnread
+                ? `<span data-notif-unread-pill data-notif-red-dot class="inline-flex items-center justify-center shrink-0" title="Belum dibaca" aria-label="Belum dibaca">
+                       <span class="w-2.5 h-2.5 rounded-full bg-rose-500 ring-4 ring-rose-500/20 animate-pulse"></span>
+                   </span>`
+                : '';
+
+            return `
+                <div class="notif-swipe-row relative overflow-hidden select-none"
+                     data-swipe-notification="${escapeHtmlText(n.id)}"
+                     data-is-unread="${isUnread ? '1' : '0'}"
+                     data-mark-read-url="${escapeHtmlText(n.mark_read_url)}"
+                     data-delete-url="${escapeHtmlText(n.delete_url)}">
+                    <div class="notif-swipe-bg-left absolute inset-y-0 left-0 w-1/2 bg-emerald-500/90 text-white flex items-center justify-start pl-4 gap-1.5 text-[11px] font-bold opacity-0 pointer-events-none transition-opacity">
+                        <i class="bi bi-check2-all text-sm"></i>
+                        <span>Dibaca</span>
+                    </div>
+                    <div class="notif-swipe-bg-right absolute inset-y-0 right-0 w-1/2 bg-rose-600/90 text-white flex items-center justify-end pr-4 gap-1.5 text-[11px] font-bold opacity-0 pointer-events-none transition-opacity">
+                        <span>Hapus</span>
+                        <i class="bi bi-trash3-fill text-xs"></i>
+                    </div>
+                    <a href="${escapeHtmlText(n.go_url)}"
+                       class="notif-swipe-card relative z-10 flex items-start gap-3 px-4 py-3 bg-white dark:bg-[#0f1b38] hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors group ${isUnread ? 'bg-blue-50/40 dark:bg-blue-950/25' : ''}">
+                        <div class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${lvlColor} group-hover:scale-105 transition-transform">
+                            <i class="bi ${iconClass} text-xs"></i>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center justify-between gap-2">
+                                <p class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">${escapeHtmlText(n.title)}</p>
+                                ${redDotHtml}
+                            </div>
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 leading-snug">${escapeHtmlText(n.message)}</p>
+                            <p class="text-[10px] font-semibold text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1.5">
+                                <i class="bi bi-clock text-[9px]"></i>
+                                <span>${escapeHtmlText(n.created_at_human || 'Baru saja')}</span>
+                            </p>
+                        </div>
+                    </a>
+                </div>
+            `;
+        }).join('');
+
+        initNotificationSwipe(listEl);
+    }
+
+    function applyWebhookNotifications(notifications, webhookStream = null, fromBroadcast = false) {
+        if (!notifications) return;
+
+        const unreadCount = Number(notifications.unread_count || 0);
+        updateUnreadBadgeCount(unreadCount);
+
+        const latestList = notifications.latest || [];
+        let hasNewArrival = false;
+
+        latestList.forEach((n) => {
+            if (!isFirstPoll && !knownNotificationIds.has(n.id)) {
+                hasNewArrival = true;
+                window.toast?.info(n.title, {
+                    description: n.message,
+                    duration: 6000,
+                    action: {
+                        label: 'Lihat Detail',
+                        href: n.go_url,
+                    },
+                });
+
+                if ('Notification' in window && Notification.permission === 'granted' && !fromBroadcast && 'serviceWorker' in navigator) {
+                    navigator.serviceWorker.ready.then((reg) => {
+                        reg.showNotification(n.title, {
+                            body: n.message,
+                            icon: '/images/logo-diskominfo.png',
+                            data: { url: n.go_url },
+                        }).catch(() => {});
+                    });
+                }
+            }
+            knownNotificationIds.add(n.id);
+        });
+
+        const newCursor = webhookStream?.cursor || null;
+        if (hasNewArrival || (newCursor && newCursor !== currentWebhookCursor)) {
+            renderNavbarNotificationItems(latestList);
+            if (newCursor) {
+                currentWebhookCursor = newCursor;
+                window.dispatchEvent(new CustomEvent('diskominfo:webhook-event', {
+                    detail: webhookStream,
+                }));
+            }
+        }
+    }
 
     function applyLiveStatePayload(payload, fromBroadcast = false) {
         if (!payload || !payload.ok) return;
@@ -2567,35 +3074,14 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
 
-        // 3. Update Navbar Unread Notification Badge & Preview List
+        // 3. Update Navbar Unread Notification Badge & Webhook-Driven Preview List
+        let notifToastFired = false;
         if (payload.notifications) {
-            const unreadCount = Number(payload.notifications.unread_count || 0);
-            updateUnreadBadgeCount(unreadCount);
-
-            const latestList = payload.notifications.latest || [];
-            latestList.forEach((n) => {
-                if (!isFirstPoll && !knownNotificationIds.has(n.id)) {
-                    window.toast?.info(n.title, {
-                        description: n.message,
-                        duration: 6000,
-                        action: {
-                            label: 'Lihat Detail',
-                            href: n.go_url,
-                        },
-                    });
-
-                    if ('Notification' in window && Notification.permission === 'granted' && !fromBroadcast && 'serviceWorker' in navigator) {
-                        navigator.serviceWorker.ready.then((reg) => {
-                            reg.showNotification(n.title, {
-                                body: n.message,
-                                icon: '/images/logo-diskominfo.png',
-                                data: { url: n.go_url },
-                            }).catch(() => {});
-                        });
-                    }
-                }
-                knownNotificationIds.add(n.id);
-            });
+            const prevKnownSize = knownNotificationIds.size;
+            applyWebhookNotifications(payload.notifications, payload.webhook_stream || null, fromBroadcast);
+            if (!isFirstPoll && knownNotificationIds.size > prevKnownSize) {
+                notifToastFired = true;
+            }
         }
 
         // 4. Detect Data Manipulation by Another User
@@ -2603,7 +3089,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (typeof window.refreshProductsTableRealtime === 'function') {
                 window.refreshProductsTableRealtime();
             }
-            if (!fromBroadcast && payload.latest_product) {
+            if (!fromBroadcast && !notifToastFired && payload.latest_product) {
                 window.toast?.info('Data Inventaris Diperbarui', {
                     description: `Sinkronisasi semi-realtime: ${payload.latest_product.name} (${payload.latest_product.stock} unit)`,
                     duration: 4000,
@@ -2638,12 +3124,821 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (e) {}
     }
 
+    async function listenWebhookNotificationStream() {
+        if (document.visibilityState === 'hidden') return;
+        if (!document.getElementById('navbarUnreadBadge')) return;
+        try {
+            const res = await fetch('/api/webhooks/stream', {
+                headers: {
+                    'Accept': 'application/json',
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+            });
+            if (!res.ok) return;
+            const data = await res.json();
+            if (data && data.ok && data.notifications) {
+                applyWebhookNotifications(data.notifications, data, false);
+                isFirstPoll = false;
+            }
+        } catch (e) {}
+    }
+
+    // =========================================================================
+    // 10. REALTIME AJAX NOTIFICATION ACTIONS (ZERO MANUAL REFRESH)
+    // =========================================================================
+    function initRealtimeNotificationActions() {
+        document.addEventListener('submit', async (e) => {
+            const form = e.target;
+            if (!(form instanceof HTMLFormElement)) return;
+
+            const isSyncForm = form.hasAttribute('data-ajax-notif-sync');
+            const isReadAllForm = form.hasAttribute('data-ajax-notif-read-all');
+            if (!isSyncForm && !isReadAllForm) return;
+
+            e.preventDefault();
+            const submitBtn = form.querySelector('button[type="submit"]');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const res = await fetch(form.action, {
+                    method: (form.getAttribute('method') || 'POST').toUpperCase(),
+                    headers: {
+                        'X-CSRF-TOKEN': getCsrfToken(),
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                    },
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    if (typeof data.unread_count === 'number') {
+                        updateUnreadBadgeCount(data.unread_count);
+                    }
+                    if (Array.isArray(data.recent_notifications)) {
+                        renderNavbarNotificationItems(data.recent_notifications);
+                    }
+                    if (isReadAllForm) {
+                        document.querySelectorAll('[data-notif-unread-pill], [data-notif-red-dot], #notificationsPageUnreadBadge').forEach((el) => el.remove());
+                        document.querySelectorAll('[data-swipe-notification]').forEach((row) => {
+                            row.setAttribute('data-is-unread', '0');
+                            row.setAttribute('data-unread', '0');
+                        });
+                    }
+                    window.toast?.success(data.message || (isReadAllForm ? 'Semua notifikasi ditandai dibaca' : 'Notifikasi disinkronkan secara realtime'));
+                }
+            } catch (err) {
+                window.toast?.error('Gagal memproses aksi notifikasi secara realtime.');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+    }
+
+    initRealtimeNotificationActions();
+
+    // =========================================================================
+    // 11. REUSABLE MEDIA UPLOADER WITH INSTANT CLIENT-SIDE THUMBNAIL PREVIEW
+    // =========================================================================
+    function openUniversalImageCropperModal(file, onCroppedFileReady) {
+        if (!file || !file.type.startsWith('image/')) return;
+
+        let modal = document.getElementById('universalImageCropperModal');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'universalImageCropperModal';
+            modal.className = 'fixed inset-0 z-[120] hidden items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs';
+            modal.innerHTML = `
+                <div class="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90dvh]">
+                    <div class="px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <span class="w-7 h-7 rounded-lg bg-blue-600/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                                <i class="bi bi-crop text-xs"></i>
+                            </span>
+                            <h3 class="text-sm font-extrabold text-slate-900 dark:text-white">Potong & Sesuaikan Gambar (1:1)</h3>
+                        </div>
+                        <button type="button" data-ucrop-close class="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer">
+                            <i class="bi bi-x-lg text-xs"></i>
+                        </button>
+                    </div>
+                    <div class="p-4 space-y-3 overflow-y-auto">
+                        <div class="flex justify-center">
+                            <div class="relative w-60 h-60 rounded-2xl overflow-hidden border-2 border-blue-500/50 bg-slate-950 shadow-inner select-none touch-none">
+                                <canvas data-ucrop-canvas width="320" height="320" class="w-full h-full cursor-grab active:cursor-grabbing"></canvas>
+                                <div class="pointer-events-none absolute inset-0 border border-white/25 grid grid-cols-3 grid-rows-3">
+                                    <div class="border-r border-b border-white/15"></div>
+                                    <div class="border-r border-b border-white/15"></div>
+                                    <div class="border-b border-white/15"></div>
+                                    <div class="border-r border-b border-white/15"></div>
+                                    <div class="border-r border-b border-white/15"></div>
+                                    <div class="border-b border-white/15"></div>
+                                    <div class="border-r border-white/15"></div>
+                                    <div class="border-r border-white/15"></div>
+                                    <div></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                <span>Zoom</span>
+                                <span data-ucrop-zoom-label class="font-mono text-blue-600 dark:text-blue-400">100%</span>
+                            </div>
+                            <input type="range" data-ucrop-zoom min="1" max="3" step="0.05" value="1" class="w-full accent-blue-600 cursor-pointer">
+                            <div class="flex items-center justify-center gap-2 pt-1">
+                                <button type="button" data-ucrop-rot-left class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer">
+                                    <i class="bi bi-arrow-counterclockwise mr-1"></i> Putar Kiri
+                                </button>
+                                <button type="button" data-ucrop-rot-right class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 cursor-pointer">
+                                    <i class="bi bi-arrow-clockwise mr-1"></i> Putar Kanan
+                                </button>
+                                <button type="button" data-ucrop-reset class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 cursor-pointer">
+                                    Reset
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-4 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2 bg-slate-50/70 dark:bg-slate-900/80">
+                        <button type="button" data-ucrop-close class="px-3.5 py-2 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 cursor-pointer">
+                            Batal
+                        </button>
+                        <button type="button" data-ucrop-apply class="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer">
+                            <i class="bi bi-check2-circle mr-1"></i> Terapkan Crop
+                        </button>
+                    </div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        const canvas = modal.querySelector('[data-ucrop-canvas]');
+        const ctx = canvas?.getContext('2d');
+        const zoomInput = modal.querySelector('[data-ucrop-zoom]');
+        const zoomLabel = modal.querySelector('[data-ucrop-zoom-label]');
+        const rotLeftBtn = modal.querySelector('[data-ucrop-rot-left]');
+        const rotRightBtn = modal.querySelector('[data-ucrop-rot-right]');
+        const resetBtn = modal.querySelector('[data-ucrop-reset]');
+        const applyBtn = modal.querySelector('[data-ucrop-apply]');
+        const closeBtns = modal.querySelectorAll('[data-ucrop-close]');
+
+        if (!canvas || !ctx) return;
+
+        let imgObj = null;
+        let uZoom = 1;
+        let uRot = 0;
+        let uOffX = 0;
+        let uOffY = 0;
+        let uDrag = false;
+        let uStartX = 0;
+        let uStartY = 0;
+
+        function drawUCanvas() {
+            if (!imgObj) return;
+            const w = canvas.width;
+            const h = canvas.height;
+            ctx.clearRect(0, 0, w, h);
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, w, h);
+
+            ctx.save();
+            ctx.translate(w / 2 + uOffX, h / 2 + uOffY);
+            ctx.rotate((uRot * Math.PI) / 180);
+
+            const rot90 = Math.abs(uRot % 180) === 90;
+            const iw = rot90 ? imgObj.height : imgObj.width;
+            const ih = rot90 ? imgObj.width : imgObj.height;
+            const scale = Math.max(w / iw, h / ih) * uZoom;
+
+            ctx.drawImage(imgObj, (-imgObj.width * scale) / 2, (-imgObj.height * scale) / 2, imgObj.width * scale, imgObj.height * scale);
+            ctx.restore();
+        }
+
+        function closeUModal() {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+            const img = new Image();
+            img.onload = () => {
+                imgObj = img;
+                uZoom = 1;
+                uRot = 0;
+                uOffX = 0;
+                uOffY = 0;
+                if (zoomInput) zoomInput.value = '1';
+                if (zoomLabel) zoomLabel.textContent = '100%';
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                drawUCanvas();
+            };
+            img.src = String(ev.target?.result || '');
+        };
+        reader.readAsDataURL(file);
+
+        if (zoomInput) {
+            zoomInput.oninput = () => {
+                uZoom = parseFloat(zoomInput.value || '1') || 1;
+                if (zoomLabel) zoomLabel.textContent = `${Math.round(uZoom * 100)}%`;
+                drawUCanvas();
+            };
+        }
+        if (rotLeftBtn) {
+            rotLeftBtn.onclick = () => {
+                uRot = (uRot - 90) % 360;
+                drawUCanvas();
+            };
+        }
+        if (rotRightBtn) {
+            rotRightBtn.onclick = () => {
+                uRot = (uRot + 90) % 360;
+                drawUCanvas();
+            };
+        }
+        if (resetBtn) {
+            resetBtn.onclick = () => {
+                uZoom = 1;
+                uRot = 0;
+                uOffX = 0;
+                uOffY = 0;
+                if (zoomInput) zoomInput.value = '1';
+                if (zoomLabel) zoomLabel.textContent = '100%';
+                drawUCanvas();
+            };
+        }
+        closeBtns.forEach((btn) => {
+            btn.onclick = closeUModal;
+        });
+
+        canvas.onmousedown = (e) => {
+            uDrag = true;
+            uStartX = e.clientX - uOffX;
+            uStartY = e.clientY - uOffY;
+        };
+        window.addEventListener('mousemove', (e) => {
+            if (!uDrag) return;
+            uOffX = Math.max(-180, Math.min(180, e.clientX - uStartX));
+            uOffY = Math.max(-180, Math.min(180, e.clientY - uStartY));
+            drawUCanvas();
+        });
+        window.addEventListener('mouseup', () => {
+            uDrag = false;
+        });
+
+        canvas.ontouchstart = (e) => {
+            if (e.touches.length === 1) {
+                e.preventDefault();
+                uDrag = true;
+                uStartX = e.touches[0].clientX - uOffX;
+                uStartY = e.touches[0].clientY - uOffY;
+            }
+        };
+        canvas.ontouchmove = (e) => {
+            if (uDrag && e.touches.length === 1) {
+                e.preventDefault();
+                uOffX = Math.max(-180, Math.min(180, e.touches[0].clientX - uStartX));
+                uOffY = Math.max(-180, Math.min(180, e.touches[0].clientY - uStartY));
+                drawUCanvas();
+            }
+        };
+        canvas.ontouchend = () => {
+            uDrag = false;
+        };
+
+        if (applyBtn) {
+            applyBtn.onclick = () => {
+                if (!imgObj) return;
+                const out = document.createElement('canvas');
+                out.width = 720;
+                out.height = 720;
+                const octx = out.getContext('2d');
+                if (!octx) return;
+
+                const ratio = 720 / canvas.width;
+                octx.save();
+                octx.translate(360 + uOffX * ratio, 360 + uOffY * ratio);
+                octx.rotate((uRot * Math.PI) / 180);
+                const rot90 = Math.abs(uRot % 180) === 90;
+                const iw = rot90 ? imgObj.height : imgObj.width;
+                const ih = rot90 ? imgObj.width : imgObj.height;
+                const scale = Math.max(720 / iw, 720 / ih) * uZoom;
+                octx.drawImage(imgObj, (-imgObj.width * scale) / 2, (-imgObj.height * scale) / 2, imgObj.width * scale, imgObj.height * scale);
+                octx.restore();
+
+                out.toBlob((blob) => {
+                    if (!blob) return;
+                    const baseName = file.name.replace(/\.[^.]+$/, '');
+                    const croppedFile = new File([blob], `${baseName}-cropped.jpg`, {
+                        type: 'image/jpeg',
+                        lastModified: Date.now(),
+                    });
+                    onCroppedFileReady(croppedFile);
+                    closeUModal();
+                    window.toast?.success('Potongan gambar berhasil diterapkan!');
+                }, 'image/jpeg', 0.92);
+            };
+        }
+    }
+
+    function initReusableMediaUploaders(root = document) {
+        root.querySelectorAll('[data-reusable-media-uploader="true"]').forEach((uploader) => {
+            if (uploader.dataset.uploaderBound === '1') return;
+            uploader.dataset.uploaderBound = '1';
+
+            const fileInput = uploader.querySelector('[data-uploader-file-input]');
+            const dropzone = uploader.querySelector('[data-uploader-dropzone]');
+            const previewWrap = uploader.querySelector('[data-uploader-preview-wrap], [data-uploader-preview-wrapper]');
+            const previewGrid = uploader.querySelector('[data-uploader-preview-grid]');
+            const countBadge = uploader.querySelector('[data-uploader-count-badge], [data-uploader-count-text]');
+            const clearBtn = uploader.querySelector('[data-uploader-clear-btn]');
+            const existingWrap = uploader.querySelector('[data-uploader-existing-wrap]');
+            const removeExistingBtn = uploader.querySelector('[data-uploader-remove-existing-btn]');
+            const removeFlagInput = uploader.querySelector('[data-uploader-remove-flag]');
+            const maxFiles = parseInt(uploader.dataset.maxFiles || '8', 10) || 8;
+
+            if (!fileInput || !previewGrid || !previewWrap) return;
+
+            let selectedFiles = [];
+
+            function syncInputFiles() {
+                try {
+                    const dt = new DataTransfer();
+                    selectedFiles.forEach((f) => dt.items.add(f));
+                    fileInput.files = dt.files;
+                } catch (e) {}
+            }
+
+            function renderThumbnails() {
+                previewGrid.querySelectorAll('[data-selected-media-card]').forEach((el) => el.remove());
+                const existingCardsCount = previewGrid.querySelectorAll('[data-existing-media-card]').length;
+
+                if (selectedFiles.length === 0 && existingCardsCount === 0) {
+                    previewWrap.classList.add('hidden');
+                    clearBtn?.classList.add('hidden');
+                    if (countBadge) countBadge.textContent = `0 / ${maxFiles} Foto`;
+                    return;
+                }
+
+                previewWrap.classList.remove('hidden');
+                if (selectedFiles.length > 0) {
+                    clearBtn?.classList.remove('hidden');
+                    if (countBadge) countBadge.textContent = `${selectedFiles.length} foto siap diunggah`;
+                } else {
+                    clearBtn?.classList.add('hidden');
+                    if (countBadge) countBadge.textContent = `${existingCardsCount} / ${maxFiles} Foto`;
+                }
+
+                selectedFiles.forEach((file, idx) => {
+                    const card = document.createElement('div');
+                    card.setAttribute('data-selected-media-card', '1');
+                    card.className = 'group relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs';
+                    const sizeKb = Math.max(1, Math.round(file.size / 1024));
+                    const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+                    const objectUrl = URL.createObjectURL(file);
+
+                    card.innerHTML = `
+                        <div class="aspect-square w-full bg-slate-100 dark:bg-slate-800 overflow-hidden relative">
+                            <img src="${objectUrl}" alt="${escapeHtmlText(file.name)}" class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105">
+                            ${idx === 0 ? '<span class="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-blue-600/90 text-white text-[9px] font-extrabold uppercase tracking-wider shadow-xs">Utama</span>' : ''}
+                            <div class="absolute top-1.5 right-1.5 flex items-center gap-1">
+                                <button type="button" data-crop-thumb-idx="${idx}" class="w-6 h-6 rounded-lg bg-slate-900/75 hover:bg-blue-600 text-white flex items-center justify-center text-xs transition-colors cursor-pointer" title="Crop 1:1 gambar">
+                                    <i class="bi bi-crop text-[10px]"></i>
+                                </button>
+                                <button type="button" data-remove-thumb-idx="${idx}" class="w-6 h-6 rounded-lg bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center text-xs transition-colors cursor-pointer" title="Hapus gambar">
+                                    <i class="bi bi-x-lg text-[10px]"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="p-2 flex items-center justify-between gap-1">
+                            <div class="min-w-0">
+                                <p class="text-[11px] font-bold text-slate-800 dark:text-slate-200 truncate">${escapeHtmlText(file.name)}</p>
+                                <p class="text-[10px] font-mono text-slate-400">${sizeLabel}</p>
+                            </div>
+                            <button type="button" data-crop-thumb-btn="${idx}" class="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 shrink-0 cursor-pointer">
+                                Crop
+                            </button>
+                        </div>
+                    `;
+
+                    const handleOpenCrop = (ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        openUniversalImageCropperModal(file, (croppedFile) => {
+                            selectedFiles[idx] = croppedFile;
+                            syncInputFiles();
+                            renderThumbnails();
+                        });
+                    };
+
+                    card.querySelector('[data-crop-thumb-idx]')?.addEventListener('click', handleOpenCrop);
+                    card.querySelector('[data-crop-thumb-btn]')?.addEventListener('click', handleOpenCrop);
+
+                    card.querySelector('[data-remove-thumb-idx]')?.addEventListener('click', (ev) => {
+                        ev.preventDefault();
+                        ev.stopPropagation();
+                        selectedFiles.splice(idx, 1);
+                        syncInputFiles();
+                        renderThumbnails();
+                    });
+
+                    previewGrid.appendChild(card);
+                });
+            }
+
+            function handleNewFiles(fileList) {
+                const incoming = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+                if (incoming.length === 0) return;
+
+                const isMultiple = fileInput.hasAttribute('multiple');
+                if (isMultiple) {
+                    selectedFiles = [...selectedFiles, ...incoming].slice(0, maxFiles);
+                } else {
+                    selectedFiles = [incoming[0]];
+                }
+                syncInputFiles();
+                renderThumbnails();
+            }
+
+            fileInput.addEventListener('change', () => {
+                selectedFiles = Array.from(fileInput.files || []).filter((f) => f.type.startsWith('image/'));
+                renderThumbnails();
+            });
+
+            if (dropzone) {
+                ['dragenter', 'dragover'].forEach((evt) => {
+                    dropzone.addEventListener(evt, (e) => {
+                        e.preventDefault();
+                        dropzone.classList.add('border-blue-500', 'bg-blue-50/40', 'dark:bg-blue-950/20');
+                    });
+                });
+                ['dragleave', 'drop'].forEach((evt) => {
+                    dropzone.addEventListener(evt, (e) => {
+                        e.preventDefault();
+                        dropzone.classList.remove('border-blue-500', 'bg-blue-50/40', 'dark:bg-blue-950/20');
+                    });
+                });
+                dropzone.addEventListener('drop', (e) => {
+                    if (e.dataTransfer?.files?.length) {
+                        handleNewFiles(e.dataTransfer.files);
+                    }
+                });
+            }
+
+            clearBtn?.addEventListener('click', () => {
+                selectedFiles = [];
+                fileInput.value = '';
+                renderThumbnails();
+            });
+
+            removeExistingBtn?.addEventListener('click', () => {
+                if (removeFlagInput) removeFlagInput.value = '1';
+                existingWrap?.classList.add('hidden');
+                window.toast?.info('Foto saat ini ditandai untuk dihapus saat disimpan.');
+            });
+        });
+    }
+
+    window.initReusableMediaUploaders = initReusableMediaUploaders;
+    initReusableMediaUploaders(document);
+
+    // =========================================================================
+    // =========================================================================
+    // 12. NATIVE CONTENT-PUSHING PULL-TO-REFRESH ON ANY PAGE (SWIPE DOWN & RELEASE)
+    // =========================================================================
+    function initMobilePullToRefresh() {
+        const ptrSlot = document.getElementById('nativePtrSlot');
+        const ptrSpinner = document.getElementById('nativePtrSpinner');
+        const ptrLabel = document.getElementById('nativePtrLabel');
+        const mainContent = document.getElementById('appMainContent');
+        if (!ptrSlot) return;
+
+        let startY = 0;
+        let startX = 0;
+        let pullDistance = 0;
+        let pulling = false;
+        const PULL_THRESHOLD = 68;
+
+        document.addEventListener('touchstart', (e) => {
+            if (window.innerWidth >= 1024 || e.touches.length !== 1) return;
+            if (window.scrollY > 2) return;
+            if (document.body.classList.contains('scanner-fullscreen-active')) return;
+            if (document.querySelector('.modal-container.flex') || (notifDropdown && !notifDropdown.classList.contains('hidden'))) return;
+
+            startY = e.touches[0].clientY;
+            startX = e.touches[0].clientX;
+            pullDistance = 0;
+            pulling = true;
+            ptrSlot.style.transition = 'none';
+            if (mainContent) mainContent.style.transition = 'none';
+        }, { passive: true });
+
+        document.addEventListener('touchmove', (e) => {
+            if (!pulling || e.touches.length !== 1) return;
+            if (window.scrollY > 2) {
+                pulling = false;
+                ptrSlot.style.height = '0px';
+                ptrSlot.style.opacity = '0';
+                ptrSlot.classList.remove('is-active');
+                return;
+            }
+
+            const dy = e.touches[0].clientY - startY;
+            const dx = e.touches[0].clientX - startX;
+
+            if (dy <= 8 || Math.abs(dx) > Math.abs(dy)) {
+                return;
+            }
+
+            pullDistance = Math.min(115, Math.round(dy * 0.58));
+            if (pullDistance > 10) {
+                ptrSlot.classList.add('is-active');
+                ptrSlot.style.height = `${pullDistance}px`;
+                ptrSlot.style.opacity = String(Math.min(1, pullDistance / 46));
+
+                const ready = pullDistance >= PULL_THRESHOLD;
+                if (ptrLabel) {
+                    ptrLabel.textContent = ready
+                        ? 'Lepaskan untuk memuat ulang halaman...'
+                        : 'Tarik ke bawah untuk memuat ulang';
+                }
+                if (ptrSpinner && !ptrSpinner.classList.contains('is-spinning')) {
+                    ptrSpinner.style.transform = `rotate(${Math.round(pullDistance * 3.4)}deg)`;
+                }
+            }
+        }, { passive: true });
+
+        const finishPull = () => {
+            if (!pulling) return;
+            pulling = false;
+
+            ptrSlot.style.transition = 'height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease';
+
+            if (pullDistance >= PULL_THRESHOLD) {
+                ptrSlot.style.height = '62px';
+                ptrSlot.style.opacity = '1';
+                if (ptrSpinner) {
+                    ptrSpinner.style.transform = '';
+                    ptrSpinner.classList.add('is-spinning');
+                }
+                if (ptrLabel) {
+                    ptrLabel.textContent = 'Memuat ulang halaman...';
+                }
+                setTimeout(() => {
+                    window.location.reload();
+                }, 240);
+            } else {
+                ptrSlot.style.height = '0px';
+                ptrSlot.style.opacity = '0';
+                ptrSlot.classList.remove('is-active');
+                if (ptrSpinner) {
+                    ptrSpinner.classList.remove('is-spinning');
+                    ptrSpinner.style.transform = '';
+                }
+            }
+            pullDistance = 0;
+        };
+
+        document.addEventListener('touchend', finishPull, { passive: true });
+        document.addEventListener('touchcancel', finishPull, { passive: true });
+    }
+
+    initMobilePullToRefresh();
+
+    // =========================================================================
+    // 13. MOBILE / TABLET PWA HOME SCREEN 1-CLICK INSTALL + CAMERA, LOCATION & DEEPLINK PERMISSIONS
+    // =========================================================================
+    function initMobilePwaInstallAndPermissions() {
+        let deferredInstallPrompt = null;
+        const bannerEl = document.getElementById('mobilePwaInstallPromptModal');
+        const oneClickInstallBtn = document.getElementById('pwaOneClickInstallBtn');
+        const iosGuideBox = document.getElementById('pwaManualInstallGuideBox');
+        const toggleManualGuideBtn = document.getElementById('pwaToggleManualGuideBtn');
+        const openPwaModalBtn = document.getElementById('openPwaInstallModalBtn');
+        const requestPermsBtn = document.getElementById('pwaRequestPermissionsBtn');
+        const dismissPwaBtn = document.getElementById('pwaDismissInstallBtn');
+        const permCameraStatus = document.getElementById('pwaPermCameraBadge');
+        const permGeoStatus = document.getElementById('pwaPermLocationBadge');
+        const permDeeplinkStatus = document.getElementById('pwaPermDeeplinkBadge');
+
+        const isStandalone = window.matchMedia?.('(display-mode: standalone)')?.matches || window.navigator.standalone === true;
+        const ua = navigator.userAgent || '';
+        const isMobileOrTablet = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua) || window.innerWidth <= 1024;
+
+        // Register ServiceWorker for PWA standalone + Deep Link Notification Click routing
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('/sw.js').catch(() => {});
+            navigator.serviceWorker.addEventListener('message', (event) => {
+                if (event.data?.type === 'NAVIGATE_DEEP_LINK' && event.data?.url) {
+                    window.location.href = event.data.url;
+                }
+            });
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            if (oneClickInstallBtn) {
+                oneClickInstallBtn.classList.remove('hidden');
+            }
+            if (iosGuideBox) {
+                iosGuideBox.classList.add('hidden');
+            }
+        });
+
+        async function requestDeviceCapabilities(showFeedback = true) {
+            // 1. Camera Permission (for Barcode Scanner & Asset Photo)
+            if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+                    stream.getTracks().forEach((t) => t.stop());
+                    if (permCameraStatus) {
+                        permCameraStatus.textContent = 'Kamera: Aktif';
+                        permCameraStatus.className = 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300';
+                    }
+                } catch (e) {
+                    if (permCameraStatus) {
+                        permCameraStatus.textContent = 'Siap Saat Scan';
+                    }
+                }
+            }
+
+            // 2. Geolocation Permission (for Asset Room & Mutation Audit Location)
+            if ('geolocation' in navigator) {
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        try {
+                            sessionStorage.setItem('inv_last_geo', JSON.stringify({
+                                lat: pos.coords.latitude,
+                                lng: pos.coords.longitude,
+                                ts: Date.now(),
+                            }));
+                        } catch (e) {}
+                        if (permGeoStatus) {
+                            permGeoStatus.textContent = 'Lokasi: Aktif';
+                            permGeoStatus.className = 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300';
+                        }
+                    },
+                    () => {
+                        if (permGeoStatus) {
+                            permGeoStatus.textContent = 'Lokasi: Opsional';
+                        }
+                    },
+                    { timeout: 6000, maximumAge: 60000 }
+                );
+            }
+
+            // 3. Push Notification & Deep Link Protocol Handler Readiness
+            if ('Notification' in window && Notification.permission === 'default') {
+                try {
+                    await Notification.requestPermission();
+                } catch (e) {}
+            }
+            if (typeof navigator.registerProtocolHandler === 'function') {
+                try {
+                    navigator.registerProtocolHandler('web+inventaris', `${window.location.origin}/s/%s`);
+                } catch (e) {}
+            }
+            if (permDeeplinkStatus) {
+                permDeeplinkStatus.textContent = 'DeepLink: Aktif';
+                permDeeplinkStatus.className = 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300';
+            }
+
+            if (showFeedback) {
+                window.toast?.success('Izin Kamera, Lokasi & DeepLink Siap!', {
+                    description: 'Aplikasi siap digunakan layaknya aplikasi native.',
+                    duration: 3200,
+                });
+            }
+        }
+
+        window.requestInventoryDevicePermissions = requestDeviceCapabilities;
+
+        const openPwaModal = () => {
+            if (!bannerEl) return;
+            openModalById('mobilePwaInstallPromptModal');
+        };
+
+        const closePwaModal = () => {
+            if (!bannerEl) return;
+            closeModalEl(bannerEl);
+        };
+
+        openPwaModalBtn?.addEventListener('click', () => {
+            const mobileMenuSheet = document.getElementById('mobileAppMenuSheet');
+            if (mobileMenuSheet) closeModalEl(mobileMenuSheet, true);
+            openPwaModal();
+        });
+
+        toggleManualGuideBtn?.addEventListener('click', () => {
+            iosGuideBox?.classList.toggle('hidden');
+        });
+
+        const lanHelperBox = document.getElementById('pwaLanHttpsHelperBox');
+        const lanIpLabel = document.getElementById('pwaLanIpLabel');
+        const switchToLanHttpsBtn = document.getElementById('pwaSwitchToLanHttpsBtn');
+        const lanProtocolBadge = document.getElementById('pwaLanProtocolBadge');
+
+        const host = window.location.hostname || '';
+        const isLocalhost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+        const isPrivateLanHost = !isLocalhost && (
+            /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(host) ||
+            host.endsWith('.local')
+        );
+        const isInsecureContext = window.isSecureContext === false || (window.location.protocol === 'http:' && !isLocalhost);
+
+        if (lanHelperBox && (isPrivateLanHost || isInsecureContext)) {
+            lanHelperBox.classList.remove('hidden');
+            const httpsPort = 8443;
+            const targetHttpsUrl = `https://${host}:${httpsPort}${window.location.pathname}${window.location.search}`;
+            if (lanIpLabel) lanIpLabel.textContent = host;
+            if (switchToLanHttpsBtn) {
+                if (window.location.protocol === 'https:') {
+                    switchToLanHttpsBtn.href = '#';
+                    switchToLanHttpsBtn.innerHTML = '<i class="bi bi-check-circle-fill"></i><span>HTTPS LAN Aktif</span>';
+                    switchToLanHttpsBtn.classList.replace('bg-indigo-600', 'bg-emerald-600');
+                    if (lanProtocolBadge) {
+                        lanProtocolBadge.textContent = 'HTTPS AKTIF';
+                        lanProtocolBadge.className = 'px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+                    }
+                } else {
+                    switchToLanHttpsBtn.href = targetHttpsUrl;
+                }
+            }
+
+            // Also fetch dynamic LAN HTTPS metadata from backend if available
+            fetch('/api/lan-https-info', { headers: { Accept: 'application/json' } })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((info) => {
+                    if (info && info.https_url && window.location.protocol !== 'https:' && switchToLanHttpsBtn) {
+                        switchToLanHttpsBtn.href = `${info.https_url}${window.location.pathname}${window.location.search}`;
+                    }
+                })
+                .catch(() => {});
+        }
+
+        oneClickInstallBtn?.addEventListener('click', async () => {
+            await requestDeviceCapabilities(false);
+            if (deferredInstallPrompt && typeof deferredInstallPrompt.prompt === 'function') {
+                deferredInstallPrompt.prompt();
+                const choice = await deferredInstallPrompt.userChoice;
+                deferredInstallPrompt = null;
+                if (choice?.outcome === 'accepted') {
+                    localStorage.setItem('inv_pwa_installed', '1');
+                    closePwaModal();
+                    window.toast?.success('Aplikasi berhasil diinstal ke Home Screen!');
+                }
+            } else if (isInsecureContext && switchToLanHttpsBtn && switchToLanHttpsBtn.href && switchToLanHttpsBtn.href !== '#') {
+                lanHelperBox?.classList.remove('hidden');
+                window.toast?.warning('Membuka jalur HTTPS LAN (:8443) agar Chrome mengizinkan instalasi PWA...', {
+                    duration: 3500,
+                });
+                setTimeout(() => {
+                    window.location.href = switchToLanHttpsBtn.href;
+                }, 900);
+            } else if (iosGuideBox) {
+                iosGuideBox.classList.remove('hidden');
+                window.toast?.info('Ikuti panduan di bawah untuk menambahkan ke Home Screen perangkat Anda.');
+            }
+        });
+
+        requestPermsBtn?.addEventListener('click', async () => {
+            await requestDeviceCapabilities(true);
+        });
+
+        document.querySelectorAll('[data-pwa-close]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                try {
+                    sessionStorage.setItem('inv_pwa_prompt_dismissed', '1');
+                } catch (e) {}
+                closePwaModal();
+            });
+        });
+
+        dismissPwaBtn?.addEventListener('click', () => {
+            try {
+                sessionStorage.setItem('inv_pwa_prompt_dismissed', '1');
+            } catch (e) {}
+            closePwaModal();
+        });
+
+        if (bannerEl && isMobileOrTablet && !isStandalone) {
+            const dismissed = sessionStorage.getItem('inv_pwa_prompt_dismissed') === '1';
+            const installed = localStorage.getItem('inv_pwa_installed') === '1';
+            if (!dismissed && !installed) {
+                setTimeout(() => {
+                    openPwaModal();
+                }, 1400);
+            }
+        }
+    }
+
+    initMobilePwaInstallAndPermissions();
+
     liveChannel?.addEventListener('message', (event) => {
         if (event.data) {
             applyLiveStatePayload(event.data, true);
         }
     });
 
-    setTimeout(pollLiveState, 1200);
-    setInterval(pollLiveState, 8500);
+    setTimeout(pollLiveState, 800);
+    setInterval(pollLiveState, 5000);
+    setInterval(listenWebhookNotificationStream, 2000);
 });

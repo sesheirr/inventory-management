@@ -71,10 +71,10 @@ if ! command -v php >/dev/null 2>&1; then
 fi
 
 PHP_VERSION=$(php -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;')
-PHP_OK=$(php -r 'echo version_compare(PHP_VERSION, "8.2.0", ">=") ? "1" : "0";')
+PHP_OK=$(php -r 'echo version_compare(PHP_VERSION, "8.3.0", ">=") ? "1" : "0";')
 if [ "$PHP_OK" != "1" ]; then
     print_box_error "Versi PHP Terlalu Lama (Terdeteksi: PHP ${PHP_VERSION})" \
-        "${COLOR_WARNING}Penyebab:${COLOR_RESET} Aplikasi ini membutuhkan minimal ${COLOR_BOLD}PHP 8.2+${COLOR_RESET}." \
+        "${COLOR_WARNING}Penyebab:${COLOR_RESET} Aplikasi ini membutuhkan minimal ${COLOR_BOLD}PHP 8.3+${COLOR_RESET} (sesuai composer.json)." \
         "" \
         "${COLOR_SUCCESS}Solusi Cepat:${COLOR_RESET}" \
         "  • macOS : ${COLOR_BOLD}brew upgrade php${COLOR_RESET}" \
@@ -102,21 +102,21 @@ if [ ${#MISSING_EXTS[@]} -gt 0 ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 2. Detect Frontend Runtime (Bun preferred, automatic fallback to NPM)
+# 2. Detect Frontend Runtime (Bun priority, Node.js/npm fallback)
 # ------------------------------------------------------------------------------
 FRONTEND_RUNNER=""
 if command -v bun >/dev/null 2>&1; then
     FRONTEND_RUNNER="bun"
-elif command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then
+elif command -v npm >/dev/null 2>&1; then
     FRONTEND_RUNNER="npm"
 else
-    print_box_error "Bun atau Node.js (NPM) Tidak Ditemukan" \
-        "${COLOR_WARNING}Penyebab:${COLOR_RESET} Vite membutuhkan Bun atau Node.js untuk menjalankan & mem-build aset frontend." \
+    print_box_error "Bun / Node.js Tidak Ditemukan" \
+        "${COLOR_WARNING}Penyebab:${COLOR_RESET} Proyek v2 membutuhkan Bun atau Node.js (npm) untuk menjalankan & mem-build aset frontend (React 19 + Inertia v2 + Vite)." \
         "" \
         "${COLOR_SUCCESS}Solusi Cepat:${COLOR_RESET}" \
-        "  • Install Bun (Direkomendasikan) : ${COLOR_BOLD}curl -fsSL https://bun.sh/install | bash${COLOR_RESET}" \
-        "  • Atau via Homebrew (macOS)      : ${COLOR_BOLD}brew install oven-sh/bun/bun${COLOR_RESET}" \
-        "  • Atau Install Node.js           : ${COLOR_BOLD}https://nodejs.org/${COLOR_RESET}"
+        "  • Install Bun (macOS/Linux)    : ${COLOR_BOLD}curl -fsSL https://bun.sh/install | bash${COLOR_RESET}" \
+        "  • Atau install Node.js LTS     : ${COLOR_BOLD}https://nodejs.org/${COLOR_RESET}" \
+        "  • Atau via Homebrew (macOS)    : ${COLOR_BOLD}brew install oven-sh/bun/bun${COLOR_RESET}"
     exit 1
 fi
 
@@ -288,11 +288,16 @@ fi
 
 rm -f public/hot 2>/dev/null || true
 
+WEBHOOK_PORT="${WEBHOOK_PORT:-8085}"
+HTTPS_PORT="${HTTPS_PORT:-8443}"
+
 echo ""
 echo -e "${COLOR_SUCCESS}${COLOR_BOLD}======================================================================${COLOR_RESET}"
-echo -e "${COLOR_SUCCESS}${COLOR_BOLD} ✅ Semua Siap! Menjalankan Server Lokal (Tanpa Docker)${COLOR_RESET}"
-echo -e "${COLOR_SUCCESS}${COLOR_BOLD} 👉 Aplikasi Web : http://127.0.0.1:${PORT}${COLOR_RESET}"
-echo -e "${COLOR_INFO}${COLOR_BOLD} ⚡ Vite HMR     : http://127.0.0.1:${VITE_PORT}${COLOR_RESET}"
+echo -e "${COLOR_SUCCESS}${COLOR_BOLD} ✅ Semua Siap! Menjalankan Server Lokal + LAN HTTPS + Webhook${COLOR_RESET}"
+echo -e "${COLOR_SUCCESS}${COLOR_BOLD} 👉 Aplikasi Web   : http://127.0.0.1:${PORT}${COLOR_RESET}"
+echo -e "${COLOR_SUCCESS}${COLOR_BOLD} 📱 LAN HTTPS PWA  : https://<IP_LAN_ANDA>:${HTTPS_PORT} (Mobile Chrome PWA)${COLOR_RESET}"
+echo -e "${COLOR_INFO}${COLOR_BOLD} ⚡ Vite HMR       : http://127.0.0.1:${VITE_PORT}${COLOR_RESET}"
+echo -e "${COLOR_INFO}${COLOR_BOLD} 🔔 Webhook Server : http://127.0.0.1:${WEBHOOK_PORT}/webhook${COLOR_RESET}"
 echo -e "${COLOR_WARNING}${COLOR_BOLD} 🌐 Ingin akses HTTPS jarak jauh? Buka terminal baru & ketik: make tunnel${COLOR_RESET}"
 echo -e "${COLOR_INFO} ⏹️  Tekan Ctrl+C untuk menghentikan semua server.${COLOR_RESET}"
 echo -e "${COLOR_SUCCESS}${COLOR_BOLD}======================================================================${COLOR_RESET}"
@@ -300,11 +305,11 @@ echo ""
 
 cleanup() {
     echo ""
-    echo -e "${COLOR_WARNING}🛑 Menghentikan server lokal...${COLOR_RESET}"
+    echo -e "${COLOR_WARNING}🛑 Menghentikan server lokal, LAN HTTPS & webhook...${COLOR_RESET}"
     rm -f public/hot 2>/dev/null || true
-    kill "${LARAVEL_PID:-}" "${VITE_PID:-}" 2>/dev/null || true
-    wait "${LARAVEL_PID:-}" "${VITE_PID:-}" 2>/dev/null || true
-    echo -e "${COLOR_SUCCESS}✅ Server lokal berhenti dengan bersih.${COLOR_RESET}"
+    kill "${LARAVEL_PID:-}" "${VITE_PID:-}" "${WEBHOOK_PID:-}" "${LAN_HTTPS_PID:-}" 2>/dev/null || true
+    wait "${LARAVEL_PID:-}" "${VITE_PID:-}" "${WEBHOOK_PID:-}" "${LAN_HTTPS_PID:-}" 2>/dev/null || true
+    echo -e "${COLOR_SUCCESS}✅ Server lokal, LAN HTTPS & webhook berhenti dengan bersih.${COLOR_RESET}"
     exit 0
 }
 trap cleanup SIGINT SIGTERM EXIT
@@ -314,6 +319,18 @@ LARAVEL_PID=$!
 
 ${FRONTEND_RUNNER} run dev &
 VITE_PID=$!
+
+php artisan inventory:webhook-server --host=0.0.0.0 --port="${WEBHOOK_PORT}" &
+WEBHOOK_PID=$!
+
+if [ -f scripts/lan-https-proxy.mjs ]; then
+    JS_RUNTIME="node"
+    if [ "$FRONTEND_RUNNER" = "bun" ]; then
+        JS_RUNTIME="bun"
+    fi
+    HTTPS_PORT="${HTTPS_PORT}" PORT="${PORT}" ${JS_RUNTIME} scripts/lan-https-proxy.mjs --optional &
+    LAN_HTTPS_PID=$!
+fi
 
 while kill -0 "$LARAVEL_PID" 2>/dev/null && kill -0 "$VITE_PID" 2>/dev/null; do
     sleep 1

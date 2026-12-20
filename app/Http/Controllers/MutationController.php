@@ -11,11 +11,13 @@ use App\Models\User;
 use App\Notifications\LowStockAlert;
 use App\Notifications\MutationPending;
 use App\Notifications\MutationStatusUpdated;
+use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
 
 class MutationController extends Controller
 {
@@ -47,6 +49,15 @@ class MutationController extends Controller
             'keluar' => Mutation::where('type', 'keluar')->count(),
         ];
 
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Mutations/Index', [
+                'mutations' => $mutations,
+                'pipelineCounts' => $pipelineCounts,
+                'csrfToken' => csrf_token(),
+                'isAdmin' => (bool) $request->user()?->isAdmin(),
+            ]);
+        }
+
         return view('mutations.index', compact(
             'mutations',
             'categories',
@@ -68,6 +79,12 @@ class MutationController extends Controller
     {
         $mutations = $this->buildFilteredQuery($request)->get();
         $filters = $request->only(['search', 'date_from', 'date_to', 'category_id', 'room_id', 'product_id', 'type', 'status']);
+
+        ActivityLog::record(
+            'export',
+            'Mengekspor laporan riwayat mutasi barang ke format PDF ('.$mutations->count().' transaksi)',
+            Mutation::class
+        );
 
         return view('mutations.pdf', compact('mutations', 'filters'));
     }
@@ -91,7 +108,10 @@ class MutationController extends Controller
                         ->orWhere('barcode', 'like', "%{$search}%");
                 })
                     ->orWhere('note', 'like', "%{$search}%")
-                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
+                    ->orWhere('responsible_person_name', 'like', "%{$search}%")
+                    ->orWhere('receiver_name', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('approver', fn ($aq) => $aq->where('name', 'like', "%{$search}%"));
             });
         }
 
@@ -133,12 +153,29 @@ class MutationController extends Controller
         $rooms = Room::orderBy('name')->get();
         $selectedProductId = $request->integer('product_id') ?: null;
 
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Mutations/Create', [
+                'products' => $products,
+                'rooms' => $rooms,
+                'selectedProductId' => $selectedProductId,
+                'csrfToken' => csrf_token(),
+            ]);
+        }
+
         return view('mutations.create', compact('items', 'products', 'rooms', 'selectedProductId'));
     }
 
-    public function show(Mutation $mutation)
+    public function show(Request $request, Mutation $mutation)
     {
         $mutation->load(['product.category', 'product.room', 'fromRoom', 'toRoom', 'user', 'approver']);
+
+        if ($request->header('X-Inertia') || $request->boolean('v2')) {
+            return Inertia::render('Mutations/Show', [
+                'mutation' => $mutation,
+                'csrfToken' => csrf_token(),
+                'isAdmin' => (bool) $request->user()?->isAdmin(),
+            ]);
+        }
 
         return view('mutations.show', compact('mutation'));
     }
@@ -152,6 +189,8 @@ class MutationController extends Controller
             'to_room_id' => 'nullable|required_if:type,pindah_ruang|exists:rooms,id|different:from_room_id',
             'quantity' => 'required|integer|min:1',
             'mutation_date' => 'required|date',
+            'responsible_person_name' => 'nullable|string|max:255',
+            'receiver_name' => 'nullable|string|max:255',
             'note' => 'nullable|string',
         ], [
             'to_room_id.different' => 'Ruangan tujuan harus berbeda dengan ruangan asal.',
@@ -176,10 +215,14 @@ class MutationController extends Controller
             }
 
             $status = $isAdmin ? 'approved' : 'pending';
+            $responsiblePersonName = trim((string) $request->input('responsible_person_name', '')) ?: null;
+            $receiverName = trim((string) $request->input('receiver_name', '')) ?: null;
 
             $mutation = Mutation::create([
                 'product_id' => $request->product_id,
                 'user_id' => Auth::id(),
+                'responsible_person_name' => $responsiblePersonName,
+                'receiver_name' => $receiverName,
                 'type' => $request->type,
                 'from_room_id' => $request->type === 'masuk' ? null : ($request->from_room_id ?: $product->room_id),
                 'to_room_id' => $request->type === 'keluar' ? null : $request->to_room_id,
@@ -195,11 +238,27 @@ class MutationController extends Controller
                 $this->applyStockMutation($product, $mutation);
                 $this->notifyLowStockIfNeeded($product);
 
-                ActivityLog::create([
-                    'user_id' => Auth::id(),
-                    'action' => 'created',
-                    'description' => "Mencatat & menyetujui mutasi ({$mutation->type}) sebanyak {$mutation->quantity} unit untuk {$product->name}",
-                ]);
+                ActivityLog::record(
+                    'created',
+                    "Mencatat & menyetujui mutasi ({$mutation->type}) sebanyak {$mutation->quantity} unit untuk {$product->name}",
+                    $mutation,
+                    $mutation->id
+                );
+
+                app(WebhookDispatcher::class)->broadcast(
+                    'mutation.approved',
+                    [
+                        'mutation_id' => $mutation->id,
+                        'product_id' => $product->id,
+                        'product_name' => $product->name,
+                        'type' => $mutation->type,
+                        'quantity' => (int) $mutation->quantity,
+                        'status' => 'approved',
+                        'responsible_person_name' => $mutation->responsible_person_name,
+                        'receiver_name' => $mutation->receiver_name,
+                    ],
+                    $user
+                );
 
                 $redirectRoute = $request->input('redirect_to') === 'product'
                     ? redirect()->route('products.show', $product)
@@ -214,11 +273,27 @@ class MutationController extends Controller
                 Notification::send($admins, new MutationPending($mutation));
             }
 
-            ActivityLog::create([
-                'user_id' => Auth::id(),
-                'action' => 'created',
-                'description' => "Mengajukan permohonan mutasi ({$mutation->type}) sebanyak {$mutation->quantity} unit untuk {$product->name} (Menunggu Persetujuan)",
-            ]);
+            ActivityLog::record(
+                'created',
+                "Mengajukan permohonan mutasi ({$mutation->type}) sebanyak {$mutation->quantity} unit untuk {$product->name} (Menunggu Persetujuan)",
+                $mutation,
+                $mutation->id
+            );
+
+            app(WebhookDispatcher::class)->broadcast(
+                'mutation.submitted',
+                [
+                    'mutation_id' => $mutation->id,
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'type' => $mutation->type,
+                    'quantity' => (int) $mutation->quantity,
+                    'status' => 'pending',
+                    'responsible_person_name' => $mutation->responsible_person_name,
+                    'receiver_name' => $mutation->receiver_name,
+                ],
+                $user
+            );
 
             $redirectRoute = $request->input('redirect_to') === 'product'
                 ? redirect()->route('products.show', $product)
@@ -228,9 +303,14 @@ class MutationController extends Controller
         });
     }
 
-    public function approve(Mutation $mutation)
+    public function approve(Request $request, Mutation $mutation)
     {
-        return DB::transaction(function () use ($mutation) {
+        $request->validate([
+            'responsible_person_name' => 'nullable|string|max:255',
+            'receiver_name' => 'nullable|string|max:255',
+        ]);
+
+        return DB::transaction(function () use ($request, $mutation) {
             $mutation = Mutation::lockForUpdate()->findOrFail($mutation->id);
 
             if ($mutation->status !== 'pending') {
@@ -245,6 +325,13 @@ class MutationController extends Controller
 
             $this->applyStockMutation($product, $mutation);
 
+            if ($request->exists('responsible_person_name')) {
+                $mutation->responsible_person_name = trim((string) $request->input('responsible_person_name', '')) ?: null;
+            }
+            if ($request->exists('receiver_name')) {
+                $mutation->receiver_name = trim((string) $request->input('receiver_name', '')) ?: null;
+            }
+
             $mutation->status = 'approved';
             $mutation->approved_by = Auth::id();
             $mutation->approved_at = now();
@@ -257,14 +344,63 @@ class MutationController extends Controller
 
             $this->notifyLowStockIfNeeded($product);
 
-            ActivityLog::create([
-                'user_id' => Auth::id(),
-                'action' => 'updated',
-                'description' => "Menyetujui permohonan mutasi ({$mutation->type}) sebanyak {$mutation->quantity} unit untuk {$product->name}",
-            ]);
+            ActivityLog::record(
+                'updated',
+                "Menyetujui permohonan mutasi ({$mutation->type}) sebanyak {$mutation->quantity} unit untuk {$product->name}",
+                $mutation,
+                $mutation->id
+            );
+
+            /** @var User|null $actor */
+            $actor = Auth::user();
+            app(WebhookDispatcher::class)->broadcast(
+                'mutation.approved',
+                [
+                    'mutation_id' => $mutation->id,
+                    'product_id' => $product->id,
+                    'product_name' => $product->name,
+                    'type' => $mutation->type,
+                    'quantity' => (int) $mutation->quantity,
+                    'status' => 'approved',
+                    'responsible_person_name' => $mutation->responsible_person_name,
+                    'receiver_name' => $mutation->receiver_name,
+                ],
+                $actor
+            );
 
             return redirect()->route('mutations.index')->with('success', 'Permohonan mutasi berhasil disetujui dan stok barang telah diperbarui.');
         });
+    }
+
+    public function updateParties(Request $request, Mutation $mutation)
+    {
+        $validated = $request->validate([
+            'responsible_person_name' => 'nullable|string|max:255',
+            'receiver_name' => 'nullable|string|max:255',
+        ]);
+
+        $responsiblePersonName = trim((string) ($validated['responsible_person_name'] ?? '')) ?: null;
+        $receiverName = trim((string) ($validated['receiver_name'] ?? '')) ?: null;
+
+        $mutation->loadMissing('product');
+        $mutation->responsible_person_name = $responsiblePersonName;
+        $mutation->receiver_name = $receiverName;
+        $mutation->save();
+
+        ActivityLog::record(
+            'updated',
+            sprintf(
+                'Memperbarui penanggung jawab (%s) & penerima (%s) pada mutasi #%d (%s)',
+                $responsiblePersonName ?: '-',
+                $receiverName ?: '-',
+                $mutation->id,
+                $mutation->product?->name ?? 'Barang'
+            ),
+            $mutation,
+            $mutation->id
+        );
+
+        return redirect()->back()->with('success', 'Data penanggung jawab dan penerima barang berhasil diperbarui.');
     }
 
     public function reject(Request $request, Mutation $mutation)
@@ -291,11 +427,29 @@ class MutationController extends Controller
                 $mutation->user->notify(new MutationStatusUpdated($mutation, 'rejected'));
             }
 
-            ActivityLog::create([
-                'user_id' => Auth::id(),
-                'action' => 'updated',
-                'description' => 'Menolak permohonan mutasi ('.$mutation->type.') untuk '.($mutation->product?->name ?? 'Barang'),
-            ]);
+            ActivityLog::record(
+                'updated',
+                'Menolak permohonan mutasi ('.$mutation->type.') untuk '.($mutation->product?->name ?? 'Barang'),
+                $mutation,
+                $mutation->id
+            );
+
+            /** @var User|null $actor */
+            $actor = Auth::user();
+            app(WebhookDispatcher::class)->broadcast(
+                'mutation.rejected',
+                [
+                    'mutation_id' => $mutation->id,
+                    'product_id' => $mutation->product_id,
+                    'product_name' => $mutation->product?->name,
+                    'type' => $mutation->type,
+                    'quantity' => (int) $mutation->quantity,
+                    'status' => 'rejected',
+                    'responsible_person_name' => $mutation->responsible_person_name,
+                    'receiver_name' => $mutation->receiver_name,
+                ],
+                $actor
+            );
 
             return redirect()->route('mutations.index')->with('success', 'Permohonan mutasi telah ditolak.');
         });
@@ -325,7 +479,17 @@ class MutationController extends Controller
                 $product->save();
             }
 
+            $mutationId = $mutation->id;
+            $mutationType = $mutation->type;
+            $productName = $product?->name ?? 'Barang';
             $mutation->delete();
+
+            ActivityLog::record(
+                'deleted',
+                "Menghapus data mutasi ({$mutationType}) untuk {$productName} dan mengembalikan stok",
+                Mutation::class,
+                $mutationId
+            );
 
             return redirect()->route('mutations.index')->with('success', 'Data mutasi berhasil dihapus dan perubahan stok telah dikembalikan.');
         });
