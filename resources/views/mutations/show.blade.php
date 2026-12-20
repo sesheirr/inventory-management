@@ -5,7 +5,7 @@
 @section('title', 'Detail Mutasi #' . $mutation->id . ' — Inventaris Diskominfo Garut')
 @section('share_code', 'm-' . $mutation->id)
 @section('og_title', 'Mutasi ' . ($mutation->product->name ?? 'Barang') . ' — Inventaris Diskominfo Garut')
-@section('og_description', 'Jenis: ' . strtoupper(str_replace('_', ' ', $mutation->type)) . ' (' . $mutation->quantity . ' unit) • Status: ' . strtoupper($mutation->status))
+@section('og_description', 'Jenis: ' . strtoupper(str_replace('_', ' ', $mutation->type)) . ' (' . $mutation->quantity . ' unit) • Status: ' . strtoupper($mutation->status) . ' • Pengaju: ' . ($mutation->user?->name ?? '-') . ($mutation->approver ? ' • Izin: ' . $mutation->approver->name : '') . ($mutation->responsible_person_name ? ' • PJ: ' . $mutation->responsible_person_name : '') . ($mutation->receiver_name ? ' • Penerima: ' . $mutation->receiver_name : ''))
 
 @section('content')
 @php
@@ -131,16 +131,13 @@
 
             {{-- Equal-Sized Icon Action Buttons (Setujui / Tolak) --}}
             <div class="flex items-center gap-2 shrink-0">
-                <form action="{{ route('mutations.approve', $mutation) }}" method="POST" class="inline-flex m-0 shrink-0">
-                    @csrf
-                    @method('PATCH')
-                    <button type="submit"
-                            class="w-9 h-9 rounded-xl inline-flex items-center justify-center text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-600/25 active:scale-90 transition-all cursor-pointer shrink-0"
-                            title="Setujui Mutasi"
-                            aria-label="Setujui Mutasi">
-                        <i class="bi bi-check-lg text-base"></i>
-                    </button>
-                </form>
+                <button type="button"
+                        data-modal-target="approveShowModal"
+                        class="w-9 h-9 rounded-xl inline-flex items-center justify-center text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm shadow-emerald-600/25 active:scale-90 transition-all cursor-pointer shrink-0"
+                        title="Setujui Mutasi"
+                        aria-label="Setujui Mutasi">
+                    <i class="bi bi-check-lg text-base"></i>
+                </button>
 
                 <button type="button"
                         data-modal-target="rejectShowModal"
@@ -291,7 +288,9 @@
                 <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                     {{ $isApproved ? 'Transaksi Selesai' : ($isRejected ? 'Transaksi Ditolak' : 'Belum Selesai') }}
                 </p>
-                <p class="text-[10px] text-slate-400 tabular-nums">Ref: {{ $trackingCode }}</p>
+                <p class="text-[10px] text-slate-400 truncate">
+                    Penerima: {{ $mutation->receiver_name ?: 'Belum diisi' }}
+                </p>
             </div>
         </div>
     </div>
@@ -355,6 +354,107 @@
                     </div>
                     <p class="text-xs text-slate-500 dark:text-slate-400">
                         Tanggal Mutasi: <strong class="text-slate-700 dark:text-slate-200">{{ $mutation->mutation_date?->locale('id')->translatedFormat('l, d F Y') }}</strong>
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        {{-- Rincian Lengkap 4 Pihak Terkait & Otorisasi --}}
+        @php
+            $requesterRole = match (strtolower((string) ($mutation->user?->role ?? ''))) {
+                'superadmin' => 'Super Admin',
+                'admin', 'administrator' => 'Admin',
+                default => 'Petugas',
+            };
+            $approverRoleLabel = $mutation->approver
+                ? match (strtolower((string) $mutation->approver->role)) {
+                    'superadmin' => 'Super Admin',
+                    'admin', 'administrator' => 'Admin',
+                    default => 'Petugas',
+                }
+                : null;
+        @endphp
+        <div id="mutationPartiesCard" class="md:col-span-2 p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f1b38] border border-slate-200/80 dark:border-slate-800/80 shadow-2xs space-y-3.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 flex items-center gap-1.5">
+                        <i class="bi bi-people text-blue-600 dark:text-blue-400"></i>
+                        <span>Pihak Terkait &amp; Otorisasi Mutasi</span>
+                    </span>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                        Pengaju, pemberi izin admin, penanggung jawab, dan penerima barang di lokasi
+                    </p>
+                </div>
+
+                @if(auth()->user()->isAdmin() || auth()->user()->isSuperAdmin())
+                    <button type="button"
+                            id="editPartiesBtn"
+                            data-modal-target="editPartiesModal"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200/80 dark:border-blue-800/60 active:scale-95 transition-all cursor-pointer shrink-0">
+                        <i class="bi bi-pencil-square"></i>
+                        <span>Atur PJ &amp; Penerima</span>
+                    </button>
+                @endif
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {{-- 1. Pengaju --}}
+                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Pengaju</span>
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/10 text-blue-600 dark:text-blue-300">{{ $requesterRole }}</span>
+                    </div>
+                    <div class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                        {{ $mutation->user?->name ?? 'Staf Diskominfo' }}
+                    </div>
+                    <p class="text-[10px] text-slate-400 tabular-nums">
+                        {{ $createdAt ? $createdAt->translatedFormat('d M Y, H:i') . ' WIB' : '-' }}
+                    </p>
+                </div>
+
+                {{-- 2. Pemberi Izin / Admin --}}
+                <div class="p-3.5 rounded-xl border space-y-1.5 {{ $isApproved ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-800/50' : ($isRejected ? 'bg-rose-50/50 dark:bg-rose-950/20 border-rose-200/70 dark:border-rose-800/50' : 'bg-amber-50/50 dark:bg-amber-950/20 border-amber-200/70 dark:border-amber-800/50') }}">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider {{ $isApproved ? 'text-emerald-700 dark:text-emerald-400' : ($isRejected ? 'text-rose-700 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400') }}">
+                            {{ $isRejected ? 'Ditolak Oleh' : 'Diizinkan Oleh' }}
+                        </span>
+                        @if($approverRoleLabel)
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/80 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700">{{ $approverRoleLabel }}</span>
+                        @endif
+                    </div>
+                    <div class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+                        {{ $mutation->approver?->name ?? ($isPending ? 'Menunggu Izin Admin' : 'Administrator') }}
+                    </div>
+                    <p class="text-[10px] text-slate-400 tabular-nums">
+                        {{ $verifiedAt ? $verifiedAt->translatedFormat('d M Y, H:i') . ' WIB' : 'Belum diverifikasi' }}
+                    </p>
+                </div>
+
+                {{-- 3. Penanggung Jawab (Input Manual) --}}
+                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Penanggung Jawab</span>
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-300">Manual</span>
+                    </div>
+                    <div id="mutationResponsibleNameDisplay" class="text-xs sm:text-sm font-extrabold truncate {{ $mutation->responsible_person_name ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500 italic' }}">
+                        {{ $mutation->responsible_person_name ?: 'Belum diisi' }}
+                    </div>
+                    <p class="text-[10px] text-slate-400">
+                        Penanggung jawab mutasi
+                    </p>
+                </div>
+
+                {{-- 4. Penerima Barang (Input Manual Non-Akun) --}}
+                <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                    <div class="flex items-center justify-between gap-1">
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">Penerima Barang</span>
+                        <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/10 text-cyan-700 dark:text-cyan-300">Non-Akun</span>
+                    </div>
+                    <div id="mutationReceiverNameDisplay" class="text-xs sm:text-sm font-extrabold truncate {{ $mutation->receiver_name ? 'text-slate-900 dark:text-white' : 'text-slate-400 dark:text-slate-500 italic' }}">
+                        {{ $mutation->receiver_name ?: 'Belum diisi' }}
+                    </div>
+                    <p class="text-[10px] text-slate-400">
+                        Diisi manual oleh admin/petugas
                     </p>
                 </div>
             </div>
@@ -429,7 +529,117 @@
     </div>
 </div>
 
+@if(auth()->user()->isAdmin() || auth()->user()->isSuperAdmin())
+    <div id="editPartiesModal" class="modal-container responsive-bottom-sheet fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div class="sheet-dialog relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6">
+            <div class="sheet-grab-handle w-11 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3 sm:hidden"></div>
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
+                <div>
+                    <h3 class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">Atur PJ &amp; Penerima Barang</h3>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Input manual untuk penerima non-akun di lokasi</p>
+                </div>
+                <button type="button" data-modal-close class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg cursor-pointer">
+                    <i class="bi bi-x-lg text-xs"></i>
+                </button>
+            </div>
+
+            <form action="{{ route('mutations.parties.update', $mutation) }}" method="POST" class="space-y-4">
+                @csrf
+                @method('PATCH')
+                <div class="space-y-1.5">
+                    <label for="editResponsiblePersonName" class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        Penanggung Jawab
+                    </label>
+                    <input type="text"
+                           id="editResponsiblePersonName"
+                           name="responsible_person_name"
+                           maxlength="255"
+                           value="{{ old('responsible_person_name', $mutation->responsible_person_name) }}"
+                           placeholder="Nama penanggung jawab mutasi..."
+                           class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-colors">
+                </div>
+
+                <div class="space-y-1.5">
+                    <label for="editReceiverName" class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        Penerima Barang
+                    </label>
+                    <input type="text"
+                           id="editReceiverName"
+                           name="receiver_name"
+                           maxlength="255"
+                           value="{{ old('receiver_name', $mutation->receiver_name) }}"
+                           placeholder="Nama penerima barang di lokasi..."
+                           class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500/40 focus:border-blue-500 transition-colors">
+                </div>
+
+                <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+                    <button type="button" data-modal-close class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 cursor-pointer">
+                        Batal
+                    </button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-xs cursor-pointer">
+                        Simpan
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+@endif
+
 @if($isPending && (auth()->user()->isAdmin() || auth()->user()->isSuperAdmin()))
+    <div id="approveShowModal" class="modal-container responsive-bottom-sheet fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
+        <div class="sheet-dialog relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6">
+            <div class="sheet-grab-handle w-11 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3 sm:hidden"></div>
+            <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
+                <div>
+                    <h3 class="text-sm sm:text-base font-extrabold text-emerald-600 dark:text-emerald-400">Setujui Mutasi</h3>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Lengkapi/konfirmasi PJ &amp; penerima barang (opsional)</p>
+                </div>
+                <button type="button" data-modal-close class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg cursor-pointer">
+                    <i class="bi bi-x-lg text-xs"></i>
+                </button>
+            </div>
+
+            <form action="{{ route('mutations.approve', $mutation) }}" method="POST" class="space-y-4">
+                @csrf
+                @method('PATCH')
+                <div class="space-y-1.5">
+                    <label for="approveShowResponsible" class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        Penanggung Jawab
+                    </label>
+                    <input type="text"
+                           id="approveShowResponsible"
+                           name="responsible_person_name"
+                           maxlength="255"
+                           value="{{ $mutation->responsible_person_name }}"
+                           placeholder="Nama penanggung jawab mutasi..."
+                           class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-colors">
+                </div>
+
+                <div class="space-y-1.5">
+                    <label for="approveShowReceiver" class="block text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+                        Penerima Barang
+                    </label>
+                    <input type="text"
+                           id="approveShowReceiver"
+                           name="receiver_name"
+                           maxlength="255"
+                           value="{{ $mutation->receiver_name }}"
+                           placeholder="Nama penerima barang di lokasi..."
+                           class="w-full px-3.5 py-2.5 rounded-xl text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-colors">
+                </div>
+
+                <div class="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
+                    <button type="button" data-modal-close class="px-4 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 cursor-pointer">
+                        Batal
+                    </button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs cursor-pointer">
+                        Setujui Mutasi
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <div id="rejectShowModal" class="modal-container responsive-bottom-sheet fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/60 backdrop-blur-xs">
         <div class="sheet-dialog relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6">
             <div class="sheet-grab-handle w-11 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mb-3 sm:hidden"></div>

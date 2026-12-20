@@ -248,7 +248,17 @@
                                             @endif
                                         </div>
                                         <p class="text-[11px] text-slate-400 truncate">
-                                            {{ $mut->user?->name ?? 'Sistem' }} • {{ \Carbon\Carbon::parse($mut->mutation_date)->format('d M Y') }}
+                                            Pengaju: {{ $mut->user?->name ?? 'Sistem' }}
+                                            @if($mut->approver)
+                                                • Izin: {{ $mut->approver->name }}
+                                            @endif
+                                            @if($mut->responsible_person_name)
+                                                • PJ: {{ $mut->responsible_person_name }}
+                                            @endif
+                                            @if($mut->receiver_name)
+                                                • Penerima: {{ $mut->receiver_name }}
+                                            @endif
+                                            • {{ \Carbon\Carbon::parse($mut->mutation_date)->format('d M Y') }}
                                         </p>
                                     </div>
                                 </div>
@@ -342,6 +352,20 @@
                             <option value="{{ $room->id }}">{{ $room->name }}</option>
                         @endforeach
                     </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div class="space-y-1">
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Penanggung Jawab</label>
+                    <input type="text" name="responsible_person_name" maxlength="255" placeholder="Input manual nama PJ..."
+                           class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white">
+                </div>
+
+                <div class="space-y-1">
+                    <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">Penerima Barang</label>
+                    <input type="text" name="receiver_name" maxlength="255" placeholder="Input manual nama penerima..."
+                           class="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white">
                 </div>
             </div>
 

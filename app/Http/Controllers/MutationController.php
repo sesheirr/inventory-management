@@ -108,7 +108,10 @@ class MutationController extends Controller
                         ->orWhere('barcode', 'like', "%{$search}%");
                 })
                     ->orWhere('note', 'like', "%{$search}%")
-                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
+                    ->orWhere('responsible_person_name', 'like', "%{$search}%")
+                    ->orWhere('receiver_name', 'like', "%{$search}%")
+                    ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('approver', fn ($aq) => $aq->where('name', 'like', "%{$search}%"));
             });
         }
 
@@ -186,6 +189,8 @@ class MutationController extends Controller
             'to_room_id' => 'nullable|required_if:type,pindah_ruang|exists:rooms,id|different:from_room_id',
             'quantity' => 'required|integer|min:1',
             'mutation_date' => 'required|date',
+            'responsible_person_name' => 'nullable|string|max:255',
+            'receiver_name' => 'nullable|string|max:255',
             'note' => 'nullable|string',
         ], [
             'to_room_id.different' => 'Ruangan tujuan harus berbeda dengan ruangan asal.',
@@ -210,10 +215,14 @@ class MutationController extends Controller
             }
 
             $status = $isAdmin ? 'approved' : 'pending';
+            $responsiblePersonName = trim((string) $request->input('responsible_person_name', '')) ?: null;
+            $receiverName = trim((string) $request->input('receiver_name', '')) ?: null;
 
             $mutation = Mutation::create([
                 'product_id' => $request->product_id,
                 'user_id' => Auth::id(),
+                'responsible_person_name' => $responsiblePersonName,
+                'receiver_name' => $receiverName,
                 'type' => $request->type,
                 'from_room_id' => $request->type === 'masuk' ? null : ($request->from_room_id ?: $product->room_id),
                 'to_room_id' => $request->type === 'keluar' ? null : $request->to_room_id,
@@ -245,6 +254,8 @@ class MutationController extends Controller
                         'type' => $mutation->type,
                         'quantity' => (int) $mutation->quantity,
                         'status' => 'approved',
+                        'responsible_person_name' => $mutation->responsible_person_name,
+                        'receiver_name' => $mutation->receiver_name,
                     ],
                     $user
                 );
@@ -278,6 +289,8 @@ class MutationController extends Controller
                     'type' => $mutation->type,
                     'quantity' => (int) $mutation->quantity,
                     'status' => 'pending',
+                    'responsible_person_name' => $mutation->responsible_person_name,
+                    'receiver_name' => $mutation->receiver_name,
                 ],
                 $user
             );
@@ -290,9 +303,14 @@ class MutationController extends Controller
         });
     }
 
-    public function approve(Mutation $mutation)
+    public function approve(Request $request, Mutation $mutation)
     {
-        return DB::transaction(function () use ($mutation) {
+        $request->validate([
+            'responsible_person_name' => 'nullable|string|max:255',
+            'receiver_name' => 'nullable|string|max:255',
+        ]);
+
+        return DB::transaction(function () use ($request, $mutation) {
             $mutation = Mutation::lockForUpdate()->findOrFail($mutation->id);
 
             if ($mutation->status !== 'pending') {
@@ -306,6 +324,13 @@ class MutationController extends Controller
             }
 
             $this->applyStockMutation($product, $mutation);
+
+            if ($request->exists('responsible_person_name')) {
+                $mutation->responsible_person_name = trim((string) $request->input('responsible_person_name', '')) ?: null;
+            }
+            if ($request->exists('receiver_name')) {
+                $mutation->receiver_name = trim((string) $request->input('receiver_name', '')) ?: null;
+            }
 
             $mutation->status = 'approved';
             $mutation->approved_by = Auth::id();
@@ -337,12 +362,45 @@ class MutationController extends Controller
                     'type' => $mutation->type,
                     'quantity' => (int) $mutation->quantity,
                     'status' => 'approved',
+                    'responsible_person_name' => $mutation->responsible_person_name,
+                    'receiver_name' => $mutation->receiver_name,
                 ],
                 $actor
             );
 
             return redirect()->route('mutations.index')->with('success', 'Permohonan mutasi berhasil disetujui dan stok barang telah diperbarui.');
         });
+    }
+
+    public function updateParties(Request $request, Mutation $mutation)
+    {
+        $validated = $request->validate([
+            'responsible_person_name' => 'nullable|string|max:255',
+            'receiver_name' => 'nullable|string|max:255',
+        ]);
+
+        $responsiblePersonName = trim((string) ($validated['responsible_person_name'] ?? '')) ?: null;
+        $receiverName = trim((string) ($validated['receiver_name'] ?? '')) ?: null;
+
+        $mutation->loadMissing('product');
+        $mutation->responsible_person_name = $responsiblePersonName;
+        $mutation->receiver_name = $receiverName;
+        $mutation->save();
+
+        ActivityLog::record(
+            'updated',
+            sprintf(
+                'Memperbarui penanggung jawab (%s) & penerima (%s) pada mutasi #%d (%s)',
+                $responsiblePersonName ?: '-',
+                $receiverName ?: '-',
+                $mutation->id,
+                $mutation->product?->name ?? 'Barang'
+            ),
+            $mutation,
+            $mutation->id
+        );
+
+        return redirect()->back()->with('success', 'Data penanggung jawab dan penerima barang berhasil diperbarui.');
     }
 
     public function reject(Request $request, Mutation $mutation)
@@ -387,6 +445,8 @@ class MutationController extends Controller
                     'type' => $mutation->type,
                     'quantity' => (int) $mutation->quantity,
                     'status' => 'rejected',
+                    'responsible_person_name' => $mutation->responsible_person_name,
+                    'receiver_name' => $mutation->receiver_name,
                 ],
                 $actor
             );

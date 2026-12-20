@@ -169,10 +169,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::resource('categories', CategoryController::class)->only(['edit', 'update', 'destroy']);
     Route::resource('rooms', RoomController::class)->except(['index', 'show']);
 
-    // Mutasi (Hapus & Approval)
+    // Mutasi (Hapus, Approval & Pengaturan Pihak Terkait)
     Route::delete('mutations/{mutation}', [MutationController::class, 'destroy'])->name('mutations.destroy');
     Route::patch('mutations/{mutation}/approve', [MutationController::class, 'approve'])->name('mutations.approve');
     Route::patch('mutations/{mutation}/reject', [MutationController::class, 'reject'])->name('mutations.reject');
+    Route::patch('mutations/{mutation}/parties', [MutationController::class, 'updateParties'])->name('mutations.parties.update');
 
     // Log Aktivitas, Observability / Telescope, & Webhook Studio (Admin & Super Admin Only)
     Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
